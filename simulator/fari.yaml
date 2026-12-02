@@ -1,0 +1,12 @@
+seed: 17
+robot_count: 1
+duration_seconds: 60
+telemetry_hz: 0
+speed_mps: 0.5
+platform: fari
+robot_prefix: fari
+command_safety: true
+state_directory: .fleetlink-state/fari
+waypoints:
+  - {x: 0, y: 0}
+  - {x: 1, y: 0}

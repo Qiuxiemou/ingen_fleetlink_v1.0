@@ -4,6 +4,7 @@ import random
 import time
 from collections import deque
 from datetime import UTC, datetime
+from pathlib import Path
 from uuid import UUID
 
 from websockets.asyncio.client import connect
@@ -18,11 +19,14 @@ from app.models.protocol import (
     Hello,
     MessageType,
     ProtocolModel,
+    RobotEvent,
+    SafetyStatus,
     Telemetry,
     TelemetryAck,
     Welcome,
 )
 from app.services.link_quality import OFFLINE_SECONDS
+from simulator.command_safety import CommandJournal, CommandSafety
 from simulator.run import Robot, RobotClient, Scenario
 
 
@@ -31,7 +35,7 @@ class ResilientRobot:
         self.url = url
         self.token = token
         self.scenario = scenario
-        self.robot_id = f"sim-{index + 1:04d}"
+        self.robot_id = f"{scenario.robot_prefix}-{index + 1:04d}"
         self.robot = Robot.seeded(scenario, index)
         self.rng = random.Random(f"retry/{scenario.seed}/{index}")
         self.buffer: deque[tuple[Telemetry, datetime]] = deque()
@@ -48,18 +52,58 @@ class ResilientRobot:
         self.max_buffer = 0
         self.results: deque[CommandResult] = deque()
         self.ended = asyncio.Event()
+        self.safety: CommandSafety | None = None
+        if scenario.command_safety:
+            path = (
+                Path(scenario.state_directory) / f"{self.robot_id}.sqlite3"
+                if scenario.state_directory
+                else None
+            )
+            self.safety = CommandSafety(self.robot, CommandJournal(path))
+        self.last_heartbeat_ack = time.monotonic()
+        self.clock_probes: dict[int, tuple[datetime, float]] = {}
+        self.events: deque[RobotEvent] = deque(maxlen=32)
+        self.previous_event_mode: str | None = None
+        self.command_records: list[dict] = []
 
     async def generate(self) -> None:
         start = time.monotonic()
-        ticks = int(self.scenario.duration_seconds * self.scenario.telemetry_hz)
+        physics_hz = (
+            max(20, self.scenario.telemetry_hz)
+            if self.safety
+            else (self.scenario.telemetry_hz or 5)
+        )
+        ticks = int(self.scenario.duration_seconds * physics_hz)
+        next_sample = 0.0
         for tick in range(ticks):
-            await asyncio.sleep(
-                max(0, start + tick / self.scenario.telemetry_hz - time.monotonic())
-            )
-            if time.monotonic() - self.last_response >= OFFLINE_SECONDS:
-                self.robot.mode = "STOPPED"
-                self.robot.command = None
-            telemetry, result = self.robot.advance(1 / self.scenario.telemetry_hz)
+            await asyncio.sleep(max(0, start + tick / physics_hz - time.monotonic()))
+            if self.safety:
+                if time.monotonic() - self.last_heartbeat_ack >= OFFLINE_SECONDS:
+                    self.results.extend(self.safety.hold("HEARTBEAT_ACK_TIMEOUT"))
+                telemetry, results = self.safety.advance(1 / physics_hz)
+                self.results.extend(results)
+            else:
+                if time.monotonic() - self.last_response >= OFFLINE_SECONDS:
+                    self.robot.mode = "STOPPED"
+                    self.robot.command = None
+                telemetry, result = self.robot.advance(1 / physics_hz)
+                if result:
+                    self.results.append(result)
+            if (
+                self.scenario.platform == "fari"
+                and self.robot.mode != self.previous_event_mode
+            ):
+                self.events.append(
+                    RobotEvent(
+                        event_type="STATUS_CHANGED",
+                        mode=self.robot.mode,
+                        battery=self.robot.battery,
+                    )
+                )
+                self.previous_event_mode = self.robot.mode
+            if not self.scenario.telemetry_hz or tick / physics_hz + 1e-9 < next_sample:
+                continue
+            next_sample += 1 / self.scenario.telemetry_hz
             self.generated += 1
             telemetry.sample_seq = self.generated
             if len(self.buffer) >= self.scenario.buffer_samples:
@@ -67,8 +111,6 @@ class ResilientRobot:
                 self.dropped += 1
             self.buffer.append((telemetry, datetime.now(UTC)))
             self.max_buffer = max(self.max_buffer, len(self.buffer))
-            if result:
-                self.results.append(result)
         await asyncio.sleep(
             max(0, start + self.scenario.duration_seconds - time.monotonic())
         )
@@ -93,9 +135,27 @@ class ResilientRobot:
                     self.buffer.popleft()
             elif message.msg_type == MessageType.COMMAND:
                 command = Command.model_validate(message.payload)
-                self.command_acks.append(command.command_id)
-                self.results.extend(self.robot.apply(command))
-            elif message.msg_type != MessageType.HEARTBEAT_ACK:
+                if self.safety:
+                    acks, results = self.safety.accept(command)
+                    self.command_acks.extend(acks)
+                    self.results.extend(results)
+                else:
+                    self.command_acks.append(CommandAck(command_id=command.command_id))
+                    self.results.extend(self.robot.apply(command))
+            elif message.msg_type == MessageType.HEARTBEAT_ACK:
+                heartbeat_ack = HeartbeatAck.model_validate(message.payload)
+                probe = self.clock_probes.pop(heartbeat_ack.ack_seq, None)
+                if probe:
+                    self.last_heartbeat_ack = time.monotonic()
+                    if self.safety and heartbeat_ack.server_time:
+                        self.safety.observe_clock(heartbeat_ack.server_time, *probe)
+                        self.safety.renew_lease(
+                            heartbeat_ack.lease_id, heartbeat_ack.lease_expires_at
+                        )
+            elif message.msg_type == MessageType.SAFETY and self.safety:
+                status = SafetyStatus.model_validate(message.payload)
+                self.results.extend(self.safety.hold(status.reason))
+            else:
                 raise RuntimeError(f"Unexpected gateway message {message.msg_type}")
 
     async def transmit(self, peer: RobotClient) -> None:
@@ -106,6 +166,15 @@ class ResilientRobot:
         while not self.ended.is_set():
             now = time.monotonic()
             if now >= heartbeat_at:
+                self.clock_probes[peer.seq + 1] = (
+                    datetime.now(UTC),
+                    time.perf_counter(),
+                )
+                self.clock_probes = {
+                    seq: probe
+                    for seq, probe in self.clock_probes.items()
+                    if time.perf_counter() - probe[1] < 5
+                }
                 await peer.send(MessageType.HEARTBEAT, ProtocolModel())
                 heartbeat_at = now + 1
             while self.heartbeat_acks:
@@ -116,10 +185,12 @@ class ResilientRobot:
             while self.command_acks:
                 await peer.send(
                     MessageType.COMMAND_ACK,
-                    CommandAck(command_id=self.command_acks.popleft()),
+                    self.command_acks.popleft(),
                 )
             while self.results:
                 await peer.send(MessageType.COMMAND_RESULT, self.results.popleft())
+            while self.events:
+                await peer.send(MessageType.EVENT, self.events.popleft())
             if now >= telemetry_at:
                 sample = next(
                     (
@@ -148,14 +219,24 @@ class ResilientRobot:
             self.url, max_size=MAX_MESSAGE_BYTES, open_timeout=3, close_timeout=0.5
         ) as socket:
             peer = RobotClient(socket, self.robot_id)
+            hello_wall, hello_clock = datetime.now(UTC), time.perf_counter()
             await peer.send(
                 MessageType.HELLO,
                 Hello(
                     token=self.token,
-                    capabilities=["simulated-motion", "resilience-v1"],
+                    capabilities=["simulated-motion", "resilience-v1"]
+                    + (["commands-v1"] if self.safety else []),
                     resume_session_id=self.session_id,
                     last_ack_seq=self.last_ack,
                     last_server_seq=self.last_server_seq,
+                    platform=self.scenario.platform,
+                    snapshot=(
+                        self.safety.snapshot(
+                            include_pose=self.scenario.platform != "fari"
+                        )
+                        if self.safety
+                        else None
+                    ),
                 ),
             )
             async with asyncio.timeout(3):
@@ -171,13 +252,16 @@ class ResilientRobot:
             if self.session_id is not None:
                 self.reconnects += 1
             self.session_id = peer.session_id = welcome.session_id
+            if self.safety:
+                self.safety.observe_clock(welcome.server_time, hello_wall, hello_clock)
+                self.last_heartbeat_ack = time.monotonic()
             self.last_ack = welcome.last_ack_seq
             while self.buffer and (self.buffer[0][0].sample_seq or 0) <= self.last_ack:
                 self.buffer.popleft()
             self.last_response = time.monotonic()
             self.connected = True
             self.heartbeat_acks: deque[int] = deque()
-            self.command_acks: deque[UUID] = deque()
+            self.command_acks: deque[CommandAck] = deque()
             tasks = [
                 asyncio.create_task(self.receive(peer)),
                 asyncio.create_task(self.transmit(peer)),
@@ -205,6 +289,8 @@ class ResilientRobot:
                 elif "SESSION_EXPIRED" in str(exc):
                     self.session_id = None
                     self.last_ack = self.last_server_seq = 0
+                elif "DATABASE_UNAVAILABLE" in str(exc):
+                    pass
                 else:
                     raise
             except (OSError, TimeoutError, ConnectionClosed, InvalidMessage):
@@ -233,6 +319,10 @@ class ResilientRobot:
             generation.cancel()
             network.cancel()
             await asyncio.gather(generation, network, return_exceptions=True)
+            if self.safety:
+                self.safety.hold("SCENARIO_ENDED")
+                self.command_records = self.safety.journal.records()
+                self.safety.journal.close()
         return json.dumps(
             {
                 "robot_id": self.robot_id,

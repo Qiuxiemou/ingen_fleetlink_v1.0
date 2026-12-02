@@ -2,13 +2,15 @@ import hmac
 import json
 import logging
 import time
-from asyncio import timeout
+from asyncio import timeout, to_thread
 from datetime import UTC, datetime
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, ValidationError
+from sqlalchemy.exc import SQLAlchemyError
 
+from app.api.control import active_operators
 from app.core.config import settings
 from app.models.protocol import (
     MAX_MESSAGE_BYTES,
@@ -22,10 +24,15 @@ from app.models.protocol import (
     MessageType,
     ProtocolError,
     ProtocolModel,
+    RobotEvent,
+    SafetyStatus,
+    StateSnapshot,
     Telemetry,
     TelemetryAck,
     Welcome,
 )
+from app.services import commands
+from app.services.commands import OUTCOMES, Conflict
 from app.services.link_quality import OFFLINE_SECONDS
 from app.services.robots import RobotSession, registry
 
@@ -38,6 +45,7 @@ ROBOT_PAYLOADS: dict[MessageType, type[BaseModel]] = {
     MessageType.COMMAND_ACK: CommandAck,
     MessageType.COMMAND_RESULT: CommandResult,
     MessageType.HEARTBEAT_ACK: HeartbeatAck,
+    MessageType.EVENT: RobotEvent,
 }
 
 
@@ -59,6 +67,10 @@ class Link:
         self.pending_heartbeats: dict[int, float] = {}
         self.next_heartbeat = time.monotonic()
         self.pending_commands: dict[object, float] = {}
+        self.next_dispatch = 0.0
+        self.lease_end: datetime | None = None
+        self.lease_id: str | None = None
+        self.safety_sent = False
 
     async def receive(self) -> Envelope:
         event = await self.socket.receive()
@@ -158,6 +170,24 @@ class Link:
             raise LinkError("ROBOT_ALREADY_CONNECTED", "Robot has an active session")
         self.session = session
         self.session_generation = session.connection_generation
+        session.platform = hello.platform
+        if "commands-v1" in hello.capabilities:
+            snapshot = StateSnapshot.model_validate(hello.snapshot)
+            if hello.platform == "rover" and snapshot.pose is None:
+                raise LinkError("INVALID_SNAPSHOT", "Rover snapshots require a pose")
+            try:
+                await to_thread(
+                    commands.store.reconcile,
+                    session.robot_id,
+                    snapshot.model_dump(mode="json"),
+                )
+            except SQLAlchemyError as exc:
+                raise LinkError(
+                    "DATABASE_UNAVAILABLE", "Command storage unavailable"
+                ) from exc
+            except Conflict as exc:
+                raise LinkError(exc.code, str(exc)) from exc
+            session.executing_command_id = snapshot.executing_command_id
         self.expected_seq += 1
         await self.send(
             MessageType.WELCOME,
@@ -197,7 +227,17 @@ class Link:
         if message.msg_type == MessageType.HEARTBEAT:
             session.quality.heartbeat(time.monotonic())
             await self.send(
-                MessageType.HEARTBEAT_ACK, HeartbeatAck(ack_seq=message.seq)
+                MessageType.HEARTBEAT_ACK,
+                HeartbeatAck(
+                    ack_seq=message.seq,
+                    server_time=(
+                        datetime.now(UTC)
+                        if "commands-v1" in session.capabilities
+                        else None
+                    ),
+                    lease_expires_at=self.lease_end,
+                    lease_id=UUID(self.lease_id) if self.lease_id else None,
+                ),
             )
         if isinstance(payload, Telemetry):
             session.accept_telemetry(payload, message.sent_at)
@@ -216,6 +256,50 @@ class Link:
             if sent is not None:
                 session.command_rtt_ms.append((time.perf_counter() - sent) * 1000)
                 del session.command_rtt_ms[:-500]
+            if (
+                "commands-v1" in session.capabilities
+                and payload.command_id not in self.pending_commands
+                and not settings.lab_probes
+            ):
+                if isinstance(payload, CommandResult):
+                    await to_thread(
+                        commands.store.feedback,
+                        session.robot_id,
+                        payload.command_id,
+                        OUTCOMES[payload.status],
+                        payload.reason,
+                        payload.status,
+                    )
+                    if session.executing_command_id == payload.command_id:
+                        session.executing_command_id = None
+                else:
+                    await to_thread(
+                        commands.store.feedback,
+                        session.robot_id,
+                        payload.command_id,
+                        payload.state or "ACKED",
+                    )
+                    if payload.state == "EXECUTING":
+                        session.executing_command_id = payload.command_id
+        if isinstance(payload, RobotEvent):
+            session.latest_event = payload
+
+    async def dispatch(self, session: RobotSession) -> None:
+        deliveries, self.lease_end, self.lease_id = await to_thread(
+            commands.store.dispatch, session.robot_id, active_operators
+        )
+        if self.lease_end is None or self.lease_end <= datetime.now(UTC):
+            session.executing_command_id = None
+            if not self.safety_sent:
+                await self.send(
+                    MessageType.SAFETY,
+                    SafetyStatus(mode="SAFE_HOLD", reason="LEASE_EXPIRED"),
+                )
+                self.safety_sent = True
+        else:
+            self.safety_sent = False
+        for command in deliveries:
+            await self.send(MessageType.COMMAND, command)
 
 
 @router.websocket("/v1/link", name="robot_link_v1")
@@ -239,6 +323,13 @@ async def robot_link(socket: WebSocket) -> None:
         logger.info("Robot connected", extra=context)
         while True:
             try:
+                if (
+                    "commands-v1" in session.capabilities
+                    and time.monotonic() >= link.next_dispatch
+                    and not settings.lab_probes
+                ):
+                    link.next_dispatch = time.monotonic() + 0.1
+                    await link.dispatch(session)
                 if time.monotonic() - session.quality.last_heartbeat >= OFFLINE_SECONDS:
                     session.connected = False
                     await socket.close(1013, "Heartbeat timeout")
@@ -276,6 +367,17 @@ async def robot_link(socket: WebSocket) -> None:
                 await link.send_error(
                     LinkError("INVALID_PAYLOAD", "Invalid message payload")
                 )
+            except Conflict as exc:
+                await link.send_error(LinkError(exc.code, str(exc)))
+            except SQLAlchemyError:
+                await link.send(
+                    MessageType.SAFETY,
+                    SafetyStatus(
+                        mode="SAFE_HOLD", reason="COMMAND_STORAGE_UNAVAILABLE"
+                    ),
+                )
+                await socket.close(1013, "Command storage unavailable")
+                return
             except LinkError as exc:
                 await link.send_error(exc)
                 if exc.code == "MESSAGE_TOO_LARGE":
@@ -289,4 +391,10 @@ async def robot_link(socket: WebSocket) -> None:
             and link.session.connection_generation == link.session_generation
         ):
             link.session.connected = False
+            link.session.executing_command_id = None
+            if "commands-v1" in link.session.capabilities and not settings.lab_probes:
+                try:
+                    await to_thread(commands.store.disconnected, link.session.robot_id)
+                except SQLAlchemyError:
+                    pass
             logger.info("Robot disconnected", extra=context)

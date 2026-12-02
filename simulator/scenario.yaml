@@ -1,4 +1,6 @@
 seed: 17
+command_safety: true
+state_directory: .fleetlink-state
 robot_count: 20
 duration_seconds: 600
 telemetry_hz: 5

@@ -17,6 +17,8 @@ VERSION: Literal[1] = 1
 MAX_MESSAGE_BYTES = 16_384
 RobotID = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
 Timestamp = AwareDatetime
+CommandKind = Literal["MOVE_TO", "STOP", "DOCK"]
+ResultStatus = Literal["completed", "cancelled", "rejected", "expired", "failed"]
 
 
 class MessageType(StrEnum):
@@ -30,6 +32,8 @@ class MessageType(StrEnum):
     COMMAND_ACK = "COMMAND_ACK"
     COMMAND_RESULT = "COMMAND_RESULT"
     ERROR = "ERROR"
+    EVENT = "EVENT"
+    SAFETY = "SAFETY"
 
 
 class ProtocolModel(BaseModel):
@@ -66,6 +70,8 @@ class Hello(ProtocolModel):
     resume_session_id: UUID | None = None
     last_ack_seq: int = Field(default=0, ge=0)
     last_server_seq: int = Field(default=0, ge=0)
+    platform: Literal["rover", "fari"] = "rover"
+    snapshot: dict[str, object] | None = None
 
 
 class Welcome(ProtocolModel):
@@ -78,6 +84,9 @@ class Welcome(ProtocolModel):
 
 class HeartbeatAck(ProtocolModel):
     ack_seq: int
+    server_time: Timestamp | None = None
+    lease_expires_at: Timestamp | None = None
+    lease_id: UUID | None = None
 
 
 class TelemetryAck(ProtocolModel):
@@ -94,7 +103,7 @@ class Telemetry(ProtocolModel):
     pose: Pose
     velocity: float = Field(ge=0)
     battery: float = Field(ge=0, le=100)
-    mode: Literal["PATROL", "MOVING", "STOPPED", "DOCKING", "DOCKED"]
+    mode: Literal["PATROL", "MOVING", "STOPPED", "DOCKING", "DOCKED", "SAFE_HOLD"]
     mission_step: int = Field(ge=0)
     sample_seq: int | None = Field(default=None, ge=1)
     replayed: bool = False
@@ -106,7 +115,7 @@ class Point(ProtocolModel):
 
 
 class CommandRequest(ProtocolModel):
-    command: Literal["MOVE_TO", "STOP", "DOCK"]
+    command: CommandKind
     target: Point | None = None
 
     @model_validator(mode="after")
@@ -118,14 +127,50 @@ class CommandRequest(ProtocolModel):
 
 class Command(CommandRequest):
     command_id: UUID
+    idempotency_key: str | None = None
+    issued_at: Timestamp | None = None
+    expires_at: Timestamp | None = None
+    lease_id: UUID | None = None
+    lease_expires_at: Timestamp | None = None
 
 
 class CommandAck(ProtocolModel):
     command_id: UUID
+    state: Literal["ACKED", "EXECUTING"] | None = None
 
 
 class CommandResult(CommandAck):
-    status: Literal["completed", "cancelled", "rejected"]
+    status: ResultStatus
+    reason: str | None = None
+
+
+class SubmitCommand(CommandRequest):
+    idempotency_key: str = Field(min_length=1, max_length=128)
+    ttl_ms: int = Field(default=5000, ge=10, le=60000)
+
+
+class LeaseRequest(ProtocolModel):
+    ttl_seconds: int = Field(default=15, ge=1, le=60)
+
+
+class RobotEvent(ProtocolModel):
+    event_type: Literal["INTERACTION_STARTED", "INTERACTION_ENDED", "STATUS_CHANGED"]
+    mode: str = Field(max_length=32)
+    battery: float = Field(ge=0, le=100)
+
+
+class SafetyStatus(ProtocolModel):
+    mode: Literal["SAFE_HOLD", "STOPPED"]
+    reason: str
+
+
+class StateSnapshot(ProtocolModel):
+    pose: Pose | None = None
+    mode: str = Field(max_length=32)
+    executing_command_id: UUID | None = None
+    outcomes: dict[
+        str, Literal["completed", "failed", "rejected", "expired", "cancelled"]
+    ] = Field(default_factory=dict, max_length=64)
 
 
 class ProtocolError(ProtocolModel):

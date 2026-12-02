@@ -10,7 +10,7 @@ from typing import Literal
 from uuid import UUID
 
 import yaml  # type: ignore[import-untyped]
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from websockets.asyncio.client import ClientConnection, connect
 
 from app.core.config import settings
@@ -30,19 +30,31 @@ from app.models.protocol import (
     Welcome,
 )
 
-Mode = Literal["PATROL", "MOVING", "STOPPED", "DOCKING", "DOCKED"]
+Mode = Literal["PATROL", "MOVING", "STOPPED", "DOCKING", "DOCKED", "SAFE_HOLD"]
 
 
 class Scenario(ProtocolModel):
     seed: int
     robot_count: int = Field(ge=1, le=1000)
     duration_seconds: float = Field(gt=0)
-    telemetry_hz: int = Field(ge=1, le=100)
+    telemetry_hz: int = Field(ge=0, le=100)
     speed_mps: float = Field(gt=0)
     waypoints: list[Point] = Field(min_length=2)
     resilience: bool = True
     buffer_samples: int = Field(default=300, ge=1, le=100000)
     replay_hz: float = Field(default=10, gt=0, le=1000)
+    command_safety: bool = False
+    state_directory: str | None = None
+    platform: Literal["rover", "fari"] = "rover"
+    robot_prefix: str = Field(default="sim", pattern=r"^[A-Za-z0-9_-]{1,48}$")
+
+    @model_validator(mode="after")
+    def validate_runtime(self) -> "Scenario":
+        if not self.resilience and (self.command_safety or self.telemetry_hz == 0):
+            raise ValueError(
+                "Command safety and event-only scenarios require resilience"
+            )
+        return self
 
 
 @dataclass
@@ -169,7 +181,7 @@ class RobotClient:
 
 async def run_robot(url: str, token: str, scenario: Scenario, index: int) -> str:
     robot = Robot.seeded(scenario, index)
-    robot_id = f"sim-{index + 1:04d}"
+    robot_id = f"{scenario.robot_prefix}-{index + 1:04d}"
     digest = hashlib.sha256()
     async with connect(url, max_size=MAX_MESSAGE_BYTES) as socket:
         peer = RobotClient(socket, robot_id)
@@ -238,7 +250,7 @@ async def run_fleet(url: str, token: str, scenario: Scenario) -> None:
     ]
     results = await asyncio.gather(*runners, return_exceptions=True)
     for index, result in enumerate(results):
-        print(f"sim-{index + 1:04d} {result}")
+        print(f"{scenario.robot_prefix}-{index + 1:04d} {result}")
     if any(isinstance(result, BaseException) for result in results):
         raise RuntimeError(
             "One or more robots failed; other robots completed independently"

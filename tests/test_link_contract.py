@@ -30,8 +30,13 @@ def frame(kind: str = "HELLO", **override: object) -> dict:
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
     monkeypatch.setattr(settings, "robot_dev_token", TOKEN)
+    monkeypatch.setattr(
+        settings, "operator_tokens", {"test-operator": "test-operator-token"}
+    )
     monkeypatch.setattr(registry, "robots", {})
-    with TestClient(app) as client:
+    with TestClient(
+        app, headers={"Authorization": "Bearer test-operator-token"}
+    ) as client:
         yield client
 
 
@@ -123,9 +128,12 @@ def test_robot_session_and_api(client: TestClient) -> None:
         assert client.get(f"{path}/telemetry/latest").json()["telemetry"] == payload
         assert client.get("/v1/robots").json()[0]["session_id"] == welcome["session_id"]
 
-        stub = client.post(f"{path}/commands", json={"command": "STOP"})
-        assert stub.status_code == 501
-        assert stub.json()["error"]["code"] == "DELIVERY_NOT_IMPLEMENTED"
+        stub = client.post(
+            f"{path}/commands",
+            json={"command": "STOP", "idempotency_key": "legacy-stop"},
+        )
+        assert stub.status_code == 409
+        assert stub.json()["error"]["code"] == "COMMANDS_UNSUPPORTED"
         invalid = client.post(f"{path}/commands", json={"command": "MOVE_TO"})
         assert invalid.status_code == 422
         assert invalid.json()["error"]["code"] == "VALIDATION_ERROR"
@@ -148,7 +156,11 @@ def test_robot_session_and_api(client: TestClient) -> None:
 def test_error_envelope(
     client: TestClient, method: str, path: str, status: int, code: str
 ) -> None:
-    kwargs = {"json": {"command": "STOP"}} if method == "POST" else {}
+    kwargs = (
+        {"json": {"command": "STOP", "idempotency_key": "unknown-robot"}}
+        if method == "POST"
+        else {}
+    )
     response = client.request(method, path, **kwargs)
     assert response.status_code == status
     assert response.json()["error"]["code"] == code

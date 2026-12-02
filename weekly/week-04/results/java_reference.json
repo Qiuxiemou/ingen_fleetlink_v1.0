@@ -1,0 +1,13 @@
+{
+  "java_version": 17,
+  "command_state": "SUCCEEDED",
+  "transitions": [
+    "QUEUED",
+    "SENT",
+    "ACKED",
+    "EXECUTING",
+    "SUCCEEDED"
+  ],
+  "unique_stop_executions": 1,
+  "client_output": "Java reference completed; unique STOP executions=1"
+}

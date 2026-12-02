@@ -6,7 +6,16 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from app.models.protocol import CommandRequest, RobotID, Telemetry
+from app.api.control import Operator, presence, require_presence, storage_call
+from app.models.control import AuditEvent, CommandView, LeaseView
+from app.models.protocol import (
+    LeaseRequest,
+    RobotEvent,
+    RobotID,
+    SubmitCommand,
+    Telemetry,
+)
+from app.services import commands
 from app.services.link_quality import LinkState
 from app.services.robots import RobotSession, registry
 
@@ -43,6 +52,8 @@ class RobotView(BaseModel):
     last_seen: datetime
     capabilities: list[str]
     link: LinkMetrics
+    platform: str
+    executing_command_id: UUID | None
 
 
 class LatestTelemetry(BaseModel):
@@ -56,7 +67,18 @@ class LatestTelemetry(BaseModel):
 router = APIRouter(
     prefix="/v1/robots",
     tags=["robots"],
-    responses={422: {"model": ErrorResponse, "description": "Invalid request"}},
+    responses={
+        401: {
+            "model": ErrorResponse,
+            "description": "Operator authentication required",
+        },
+        409: {
+            "model": ErrorResponse,
+            "description": "Lease, capability, or idempotency conflict",
+        },
+        422: {"model": ErrorResponse, "description": "Invalid request"},
+        503: {"model": ErrorResponse, "description": "Command storage unavailable"},
+    },
 )
 NOT_FOUND = {"model": ErrorResponse, "description": "Unknown robot or missing sample"}
 
@@ -68,6 +90,8 @@ def robot_view(session: RobotSession) -> RobotView:
         link_state="connected" if session.connected else "disconnected",
         last_seen=session.last_seen,
         capabilities=session.capabilities,
+        platform=session.platform,
+        executing_command_id=session.executing_command_id,
         link=LinkMetrics(
             state=session.quality.update(session.connected),
             rtt_ewma_ms=session.quality.rtt_ms,
@@ -149,17 +173,84 @@ async def get_latest_telemetry(robot_id: RobotID) -> LatestTelemetry:
 
 @router.post(
     "/{robot_id}/commands",
-    status_code=501,
-    response_model=ErrorResponse,
+    status_code=202,
+    response_model=CommandView,
     responses={404: NOT_FOUND},
 )
-async def submit_command(robot_id: RobotID, command: CommandRequest) -> ErrorResponse:
-    """Validate the command contract. Delivery and command IDs are reserved for a later release."""
+async def submit_command(
+    robot_id: RobotID, command: SubmitCommand, operator: Operator
+) -> dict:
+    """Queue a leased, idempotent command for at-least-once robot delivery."""
+    robot = require_robot(robot_id)
+    if "commands-v1" not in robot.capabilities:
+        raise HTTPException(
+            409,
+            detail={
+                "code": "COMMANDS_UNSUPPORTED",
+                "message": "Robot must support commands-v1",
+            },
+        )
+    if "stop-only" in robot.capabilities and command.command != "STOP":
+        raise HTTPException(
+            409,
+            detail={
+                "code": "COMMAND_UNSUPPORTED",
+                "message": "Reference client supports STOP",
+            },
+        )
+    require_presence(operator)
+    return await storage_call(commands.store.submit, robot_id, operator, command)
+
+
+@router.get(
+    "/{robot_id}/commands/{command_id}",
+    responses={404: NOT_FOUND},
+    response_model=CommandView,
+)
+async def get_command(robot_id: RobotID, command_id: UUID, operator: Operator) -> dict:
+    row = await storage_call(commands.store.get, robot_id, command_id)
+    if row is None:
+        raise HTTPException(
+            404, detail={"code": "COMMAND_NOT_FOUND", "message": "Unknown command"}
+        )
+    return row
+
+
+@router.post("/{robot_id}/lease", response_model=LeaseView)
+async def acquire_or_renew_lease(
+    robot_id: RobotID, request: LeaseRequest, operator: Operator
+) -> dict:
+    """Acquire exclusive control, or renew the current holder's lease."""
     require_robot(robot_id)
-    raise HTTPException(
-        501,
-        detail={
-            "code": "DELIVERY_NOT_IMPLEMENTED",
-            "message": "Command delivery is disabled",
-        },
+    require_presence(operator)
+    return await storage_call(
+        commands.store.lease,
+        robot_id,
+        operator,
+        request.ttl_seconds,
+        False,
+        str(presence[operator]),
     )
+
+
+@router.delete("/{robot_id}/lease", response_model=LeaseView)
+async def release_lease(robot_id: RobotID, operator: Operator) -> dict:
+    require_robot(robot_id)
+    return await storage_call(commands.store.lease, robot_id, operator, 0, True)
+
+
+@router.get("/{robot_id}/audit", response_model=list[AuditEvent])
+async def get_audit(
+    robot_id: RobotID, operator: Operator, after: int = 0
+) -> list[dict]:
+    return await storage_call(commands.store.audit, robot_id, after)
+
+
+@router.get("/{robot_id}/events/latest")
+async def latest_event(robot_id: RobotID) -> RobotEvent:
+    robot = require_robot(robot_id)
+    if robot.latest_event is None:
+        raise HTTPException(
+            404, detail={"code": "EVENT_NOT_FOUND", "message": "No event received"}
+        )
+    return robot.latest_event

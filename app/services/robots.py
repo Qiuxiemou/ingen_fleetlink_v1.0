@@ -3,7 +3,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
-from app.models.protocol import Telemetry
+from app.models.protocol import RobotEvent, Telemetry
 from app.services.link_quality import LinkQuality
 
 
@@ -26,6 +26,9 @@ class RobotSession:
     resumptions: int = 0
     command_rtt_ms: list[float] = field(default_factory=list)
     connection_generation: int = 0
+    platform: str = "rover"
+    executing_command_id: UUID | None = None
+    latest_event: RobotEvent | None = None
 
     def accept_telemetry(self, payload: Telemetry, sent_at: datetime) -> None:
         sample = payload.sample_seq

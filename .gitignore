@@ -8,3 +8,5 @@ __pycache__/
 W01_Connectivity_Platform_Brief.docx
 W01_Service_Design_Doc.docx
 private/
+.fleetlink-state/
+clients/java/target/

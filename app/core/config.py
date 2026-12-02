@@ -7,6 +7,7 @@ class Settings(BaseSettings):
     )
     robot_dev_token: str = ""
     lab_probes: bool = False
+    operator_tokens: dict[str, str] = {}
 
     model_config = SettingsConfigDict(
         env_file=".env",

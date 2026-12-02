@@ -14,6 +14,9 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: postgresql+psycopg://fleetlink:ci_test_only@localhost:5432/fleetlink_test
+      FLEETLINK_TEST_DATABASE_URL: postgresql+psycopg://fleetlink:ci_test_only@localhost:5432/fleetlink_test
     services:
       postgres:
         image: postgres:16
@@ -72,3 +75,14 @@ jobs:
           docker compose -f lab/compose.yaml up --build -d
           uv run python -m scripts.measure_links --profile blackout_15 --seconds 25 --output /tmp/fleetlink-recovery.json
           uv run python -m scripts.verify_recovery
+
+      - name: Command safety acceptance
+        run: |
+          trap 'docker compose -f lab/compose.yaml down' EXIT
+          docker compose -f lab/compose.yaml up --build -d
+          uv run python -m scripts.verify_commands --profile clean --profile latency_300 --profile loss_10 --profile blackout_15 --output /tmp/fleetlink-command-safety.json
+
+      - name: Java 17 protocol acceptance
+        run: |
+          docker run --rm -v "${PWD}/clients/java:/client" -w /client maven:3.9-eclipse-temurin-17 mvn -q package
+          uv run python -m scripts.verify_java

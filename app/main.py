@@ -1,6 +1,8 @@
+import asyncio
 import logging
 import time
 import uuid
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exception_handlers import (
@@ -9,26 +11,53 @@ from fastapi.exception_handlers import (
 )
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.responses import Response
 
+from app.api.control import active_operators
+from app.api.control import router as control_router
 from app.api.robots import ErrorDetail, ErrorResponse
 from app.api.robots import router as robots_router
 from app.core.logging import setup_logging
 from app.db.database import check_database
 from app.gateway.link import router as link_router
+from app.services import commands
 
 setup_logging()
 
 logger = logging.getLogger("fleetlink")
 
+
+async def expire_commands() -> None:
+    while True:
+        if commands.store.initialized is not None:
+            try:
+                await asyncio.to_thread(commands.store.sweep, active_operators)
+            except SQLAlchemyError:
+                logger.warning("Command storage unavailable during expiry sweep")
+        await asyncio.sleep(0.1)
+
+
+@asynccontextmanager
+async def lifespan(application: FastAPI):
+    worker = asyncio.create_task(expire_commands())
+    try:
+        yield
+    finally:
+        worker.cancel()
+        await asyncio.gather(worker, return_exceptions=True)
+
+
 app = FastAPI(
     title="InGen FleetLink",
     description="Fleet connectivity and mission backend",
     version="0.1.0",
+    lifespan=lifespan,
 )
 app.include_router(robots_router)
 app.include_router(link_router)
+app.include_router(control_router)
 
 
 @app.middleware("http")

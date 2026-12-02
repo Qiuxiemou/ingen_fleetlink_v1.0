@@ -9,6 +9,7 @@ Fleet connectivity and mission backend for simulated robotics systems.
 | [Week 1](weekly/week-01/README.md) | Service foundation, architecture decisions, failure modes, and readiness checks |
 | [Week 2](weekly/week-02/README.md) | Protocol v1, robot REST API, simulator v0, and contract tests |
 | [Week 3](weekly/week-03/README.md) | Network lab, liveness, session recovery, telemetry replay, and measured link budget |
+| [Week 4](weekly/week-04/README.md) | Durable commands, expiry, deduplication, exclusive leases, audit, Fari events, and Java reference |
 
 The implementation continues under app/ and simulator/. Each weekly index links its documents, tests, and runnable tools.
 
@@ -27,6 +28,8 @@ uv run python -m simulator.run simulator/scenario.yaml --seconds 10
 ```
 
 Inspect robots at `http://127.0.0.1:8000/v1/robots` and OpenAPI at `http://127.0.0.1:8000/docs`. The gateway and API share an in-memory robot registry, so run one server worker for the v1 simulator.
+
+Week 4 command-enabled robots also require PostgreSQL, operator tokens, and a control lease. Follow the [Week 4 runbook](weekly/week-04/README.md) to configure them and use the operator command-line client.
 
 - [Architecture decisions and synthetic sizing](docs/W01_Architecture_Decisions.md)
 - [Service design and failure modes](docs/W01_Service_Design.md)

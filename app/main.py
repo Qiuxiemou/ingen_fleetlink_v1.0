@@ -17,12 +17,14 @@ from starlette.responses import Response
 
 from app.api.control import active_operators
 from app.api.control import router as control_router
+from app.api.missions import router as missions_router
 from app.api.robots import ErrorDetail, ErrorResponse
 from app.api.robots import router as robots_router
+from app.core.config import settings
 from app.core.logging import setup_logging
 from app.db.database import check_database
 from app.gateway.link import router as link_router
-from app.services import commands
+from app.services import commands, missions
 
 setup_logging()
 
@@ -30,12 +32,23 @@ logger = logging.getLogger("fleetlink")
 
 
 async def expire_commands() -> None:
+    next_assignment = 0.0
     while True:
         if commands.store.initialized is not None:
             try:
                 await asyncio.to_thread(commands.store.sweep, active_operators)
             except SQLAlchemyError:
                 logger.warning("Command storage unavailable during expiry sweep")
+        if settings.fleet_store_enabled and missions.store.initialized is not None:
+            try:
+                if time.monotonic() >= next_assignment:
+                    await asyncio.to_thread(
+                        missions.store.auto_assign, "mission-worker"
+                    )
+                    next_assignment = time.monotonic() + 1
+                await asyncio.to_thread(missions.store.tick)
+            except SQLAlchemyError:
+                logger.warning("Mission storage unavailable during scheduling")
         await asyncio.sleep(0.1)
 
 
@@ -58,6 +71,7 @@ app = FastAPI(
 app.include_router(robots_router)
 app.include_router(link_router)
 app.include_router(control_router)
+app.include_router(missions_router)
 
 
 @app.middleware("http")

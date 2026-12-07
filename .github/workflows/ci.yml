@@ -69,6 +69,13 @@ jobs:
           FLEETLINK_TEST_DATABASE_URL: postgresql+psycopg://fleetlink:ci_test_only@localhost:5432/fleetlink_test
         run: uv run pytest -v --cov=app --cov=simulator --cov-report=term-missing
 
+      - name: Mission migration and simulator acceptance
+        run: |
+          uv run alembic upgrade head
+          uv run alembic check
+          uv run python -m scripts.seed_fleet --days 2 --robots 3 --sites 1 --missions 10 --interval 3600 --namespace ci
+          uv run python -m scripts.verify_missions
+
       - name: Resilience lab acceptance
         run: |
           trap 'docker compose -f lab/compose.yaml down' EXIT

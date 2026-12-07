@@ -1,0 +1,12 @@
+{
+  "stage": "Initial fresh bulk-load benchmark, before adding explicit BRIN summarization",
+  "telemetry_samples": 544320,
+  "time_window_hours": 6,
+  "without_query_indexes_execution_ms": 23.331,
+  "with_unsummarized_brin_execution_ms": 46.484,
+  "actual_matched_rows": 9720,
+  "rows_removed_by_index_recheck": 529096,
+  "lossy_heap_blocks": 12531,
+  "index_name": "ix_telemetry_captured_brin",
+  "note": "Observed during implementation. This is a retained summary of the initial result; query_plans.json contains the complete final repeated plans after summary maintenance."
+}

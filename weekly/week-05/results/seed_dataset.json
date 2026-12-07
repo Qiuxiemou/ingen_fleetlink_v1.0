@@ -1,0 +1,11 @@
+{
+  "namespace": "seed",
+  "start": "2026-11-23T00:00:00+00:00",
+  "end": "2026-12-07T00:00:00+00:00",
+  "sites": 3,
+  "robots": 30,
+  "missions": 3000,
+  "new_telemetry_samples": 544320,
+  "sample_interval_seconds": 60,
+  "fari_pose_samples": 0
+}

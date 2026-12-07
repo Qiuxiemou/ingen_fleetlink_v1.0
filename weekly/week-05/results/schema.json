@@ -1,0 +1,982 @@
+[
+  {
+    "name": "retention_policies",
+    "columns": [
+      {
+        "name": "platform",
+        "type": "VARCHAR(16)",
+        "nullable": false,
+        "primary_key": true,
+        "foreign_keys": []
+      },
+      {
+        "name": "raw_days",
+        "type": "INTEGER",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "rollup_days",
+        "type": "INTEGER",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      }
+    ],
+    "indexes": []
+  },
+  {
+    "name": "sites",
+    "columns": [
+      {
+        "name": "site_id",
+        "type": "VARCHAR(64)",
+        "nullable": false,
+        "primary_key": true,
+        "foreign_keys": []
+      },
+      {
+        "name": "name",
+        "type": "VARCHAR(128)",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      }
+    ],
+    "indexes": []
+  },
+  {
+    "name": "missions",
+    "columns": [
+      {
+        "name": "mission_id",
+        "type": "VARCHAR(36)",
+        "nullable": false,
+        "primary_key": true,
+        "foreign_keys": []
+      },
+      {
+        "name": "site_id",
+        "type": "VARCHAR(64)",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": [
+          "sites.site_id"
+        ]
+      },
+      {
+        "name": "name",
+        "type": "VARCHAR(128)",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "kind",
+        "type": "VARCHAR(16)",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "status",
+        "type": "VARCHAR(16)",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "required_capabilities",
+        "type": "JSON",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "min_battery",
+        "type": "FLOAT",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "current_step",
+        "type": "INTEGER",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "completed_cycles",
+        "type": "INTEGER",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "version",
+        "type": "INTEGER",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "created_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "updated_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "reason",
+        "type": "VARCHAR(128)",
+        "nullable": true,
+        "primary_key": false,
+        "foreign_keys": []
+      }
+    ],
+    "indexes": [
+      {
+        "name": "ix_missions_site_time",
+        "columns": [
+          "site_id",
+          "created_at",
+          "mission_id"
+        ],
+        "unique": false
+      },
+      {
+        "name": "ix_missions_status_time",
+        "columns": [
+          "status",
+          "created_at",
+          "mission_id"
+        ],
+        "unique": false
+      }
+    ]
+  },
+  {
+    "name": "robots",
+    "columns": [
+      {
+        "name": "robot_id",
+        "type": "VARCHAR(64)",
+        "nullable": false,
+        "primary_key": true,
+        "foreign_keys": []
+      },
+      {
+        "name": "site_id",
+        "type": "VARCHAR(64)",
+        "nullable": true,
+        "primary_key": false,
+        "foreign_keys": [
+          "sites.site_id"
+        ]
+      },
+      {
+        "name": "platform",
+        "type": "VARCHAR(16)",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "capabilities",
+        "type": "JSON",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "battery",
+        "type": "FLOAT",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "link_state",
+        "type": "VARCHAR(16)",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "last_seen",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "nullable": true,
+        "primary_key": false,
+        "foreign_keys": []
+      }
+    ],
+    "indexes": []
+  },
+  {
+    "name": "zones",
+    "columns": [
+      {
+        "name": "zone_id",
+        "type": "VARCHAR(64)",
+        "nullable": false,
+        "primary_key": true,
+        "foreign_keys": []
+      },
+      {
+        "name": "site_id",
+        "type": "VARCHAR(64)",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": [
+          "sites.site_id"
+        ]
+      },
+      {
+        "name": "name",
+        "type": "VARCHAR(128)",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      }
+    ],
+    "indexes": []
+  },
+  {
+    "name": "assignments",
+    "columns": [
+      {
+        "name": "assignment_id",
+        "type": "VARCHAR(36)",
+        "nullable": false,
+        "primary_key": true,
+        "foreign_keys": []
+      },
+      {
+        "name": "mission_id",
+        "type": "VARCHAR(36)",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": [
+          "missions.mission_id"
+        ]
+      },
+      {
+        "name": "robot_id",
+        "type": "VARCHAR(64)",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": [
+          "robots.robot_id"
+        ]
+      },
+      {
+        "name": "status",
+        "type": "VARCHAR(16)",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "actor",
+        "type": "VARCHAR(64)",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "assigned_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "ended_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "nullable": true,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "current_command_id",
+        "type": "VARCHAR(36)",
+        "nullable": true,
+        "primary_key": false,
+        "foreign_keys": []
+      }
+    ],
+    "indexes": [
+      {
+        "name": "ix_assignments_robot_mission",
+        "columns": [
+          "robot_id",
+          "mission_id"
+        ],
+        "unique": false
+      },
+      {
+        "name": "uq_active_assignment_mission",
+        "columns": [
+          "mission_id"
+        ],
+        "unique": true
+      },
+      {
+        "name": "uq_active_assignment_robot",
+        "columns": [
+          "robot_id"
+        ],
+        "unique": true
+      }
+    ]
+  },
+  {
+    "name": "events",
+    "columns": [
+      {
+        "name": "event_id",
+        "type": "VARCHAR(36)",
+        "nullable": false,
+        "primary_key": true,
+        "foreign_keys": []
+      },
+      {
+        "name": "robot_id",
+        "type": "VARCHAR(64)",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": [
+          "robots.robot_id"
+        ]
+      },
+      {
+        "name": "captured_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "event_type",
+        "type": "VARCHAR(64)",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "payload",
+        "type": "JSON",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      }
+    ],
+    "indexes": [
+      {
+        "name": "ix_events_robot_time",
+        "columns": [
+          "robot_id",
+          "captured_at",
+          "event_id"
+        ],
+        "unique": false
+      }
+    ]
+  },
+  {
+    "name": "robot_zone_grants",
+    "columns": [
+      {
+        "name": "robot_id",
+        "type": "VARCHAR(64)",
+        "nullable": false,
+        "primary_key": true,
+        "foreign_keys": [
+          "robots.robot_id"
+        ]
+      },
+      {
+        "name": "zone_id",
+        "type": "VARCHAR(64)",
+        "nullable": false,
+        "primary_key": true,
+        "foreign_keys": [
+          "zones.zone_id"
+        ]
+      }
+    ],
+    "indexes": []
+  },
+  {
+    "name": "telemetry_rollups",
+    "columns": [
+      {
+        "name": "robot_id",
+        "type": "VARCHAR(64)",
+        "nullable": false,
+        "primary_key": true,
+        "foreign_keys": [
+          "robots.robot_id"
+        ]
+      },
+      {
+        "name": "bucket_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "nullable": false,
+        "primary_key": true,
+        "foreign_keys": []
+      },
+      {
+        "name": "sample_count",
+        "type": "INTEGER",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "x_sum",
+        "type": "FLOAT",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "y_sum",
+        "type": "FLOAT",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "battery_sum",
+        "type": "FLOAT",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "velocity_sum",
+        "type": "FLOAT",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "battery_min",
+        "type": "FLOAT",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "battery_max",
+        "type": "FLOAT",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      }
+    ],
+    "indexes": []
+  },
+  {
+    "name": "telemetry_samples",
+    "columns": [
+      {
+        "name": "sample_id",
+        "type": "VARCHAR(36)",
+        "nullable": false,
+        "primary_key": true,
+        "foreign_keys": []
+      },
+      {
+        "name": "robot_id",
+        "type": "VARCHAR(64)",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": [
+          "robots.robot_id"
+        ]
+      },
+      {
+        "name": "session_id",
+        "type": "VARCHAR(36)",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "sample_seq",
+        "type": "INTEGER",
+        "nullable": true,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "captured_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "received_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "x",
+        "type": "FLOAT",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "y",
+        "type": "FLOAT",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "theta",
+        "type": "FLOAT",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "velocity",
+        "type": "FLOAT",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "battery",
+        "type": "FLOAT",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "mode",
+        "type": "VARCHAR(32)",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "replayed",
+        "type": "BOOLEAN",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      }
+    ],
+    "indexes": [
+      {
+        "name": "ix_telemetry_captured_brin",
+        "columns": [
+          "captured_at"
+        ],
+        "unique": false
+      },
+      {
+        "name": "ix_telemetry_robot_time",
+        "columns": [
+          "robot_id",
+          "captured_at",
+          "sample_id"
+        ],
+        "unique": false
+      }
+    ]
+  },
+  {
+    "name": "waypoints",
+    "columns": [
+      {
+        "name": "waypoint_id",
+        "type": "VARCHAR(64)",
+        "nullable": false,
+        "primary_key": true,
+        "foreign_keys": []
+      },
+      {
+        "name": "zone_id",
+        "type": "VARCHAR(64)",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": [
+          "zones.zone_id"
+        ]
+      },
+      {
+        "name": "x",
+        "type": "FLOAT",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "y",
+        "type": "FLOAT",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      }
+    ],
+    "indexes": []
+  },
+  {
+    "name": "fleetlink_commands",
+    "columns": [
+      {
+        "name": "command_id",
+        "type": "VARCHAR(36)",
+        "nullable": false,
+        "primary_key": true,
+        "foreign_keys": []
+      },
+      {
+        "name": "robot_id",
+        "type": "VARCHAR(64)",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": [
+          "robots.robot_id"
+        ]
+      },
+      {
+        "name": "assignment_id",
+        "type": "VARCHAR(36)",
+        "nullable": true,
+        "primary_key": false,
+        "foreign_keys": [
+          "assignments.assignment_id"
+        ]
+      },
+      {
+        "name": "mission_result_applied",
+        "type": "BOOLEAN",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "operator_id",
+        "type": "VARCHAR(64)",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "lease_id",
+        "type": "VARCHAR(36)",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "idempotency_key",
+        "type": "VARCHAR(128)",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "kind",
+        "type": "VARCHAR(16)",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "target",
+        "type": "JSON",
+        "nullable": true,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "ttl_ms",
+        "type": "INTEGER",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "issued_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "expires_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "state",
+        "type": "VARCHAR(16)",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "reason",
+        "type": "VARCHAR(256)",
+        "nullable": true,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "robot_status",
+        "type": "VARCHAR(16)",
+        "nullable": true,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "attempts",
+        "type": "INTEGER",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "last_sent_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "nullable": true,
+        "primary_key": false,
+        "foreign_keys": []
+      }
+    ],
+    "indexes": [
+      {
+        "name": "ix_command_robot_time",
+        "columns": [
+          "robot_id",
+          "issued_at",
+          "command_id"
+        ],
+        "unique": false
+      },
+      {
+        "name": "ix_fleetlink_commands_expires_at",
+        "columns": [
+          "expires_at"
+        ],
+        "unique": false
+      },
+      {
+        "name": "ix_fleetlink_commands_robot_id",
+        "columns": [
+          "robot_id"
+        ],
+        "unique": false
+      },
+      {
+        "name": "ix_fleetlink_commands_state",
+        "columns": [
+          "state"
+        ],
+        "unique": false
+      }
+    ]
+  },
+  {
+    "name": "fleetlink_leases",
+    "columns": [
+      {
+        "name": "robot_id",
+        "type": "VARCHAR(64)",
+        "nullable": false,
+        "primary_key": true,
+        "foreign_keys": [
+          "robots.robot_id"
+        ]
+      },
+      {
+        "name": "assignment_id",
+        "type": "VARCHAR(36)",
+        "nullable": true,
+        "primary_key": false,
+        "foreign_keys": [
+          "assignments.assignment_id"
+        ]
+      },
+      {
+        "name": "lease_id",
+        "type": "VARCHAR(36)",
+        "nullable": true,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "holder",
+        "type": "VARCHAR(64)",
+        "nullable": true,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "acquired_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "nullable": true,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "expires_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "nullable": true,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "presence_id",
+        "type": "VARCHAR(36)",
+        "nullable": true,
+        "primary_key": false,
+        "foreign_keys": []
+      }
+    ],
+    "indexes": []
+  },
+  {
+    "name": "mission_steps",
+    "columns": [
+      {
+        "name": "step_id",
+        "type": "VARCHAR(36)",
+        "nullable": false,
+        "primary_key": true,
+        "foreign_keys": []
+      },
+      {
+        "name": "mission_id",
+        "type": "VARCHAR(36)",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": [
+          "missions.mission_id"
+        ]
+      },
+      {
+        "name": "waypoint_id",
+        "type": "VARCHAR(64)",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": [
+          "waypoints.waypoint_id"
+        ]
+      },
+      {
+        "name": "step_order",
+        "type": "INTEGER",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "ttl_ms",
+        "type": "INTEGER",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      }
+    ],
+    "indexes": []
+  },
+  {
+    "name": "fleetlink_audit",
+    "columns": [
+      {
+        "name": "audit_id",
+        "type": "INTEGER",
+        "nullable": false,
+        "primary_key": true,
+        "foreign_keys": []
+      },
+      {
+        "name": "robot_id",
+        "type": "VARCHAR(64)",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": [
+          "robots.robot_id"
+        ]
+      },
+      {
+        "name": "command_id",
+        "type": "VARCHAR(36)",
+        "nullable": true,
+        "primary_key": false,
+        "foreign_keys": [
+          "fleetlink_commands.command_id"
+        ]
+      },
+      {
+        "name": "actor",
+        "type": "VARCHAR(64)",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "action",
+        "type": "VARCHAR(64)",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      },
+      {
+        "name": "details",
+        "type": "JSON",
+        "nullable": false,
+        "primary_key": false,
+        "foreign_keys": []
+      }
+    ],
+    "indexes": [
+      {
+        "name": "ix_audit_robot_time",
+        "columns": [
+          "robot_id",
+          "at",
+          "audit_id"
+        ],
+        "unique": false
+      },
+      {
+        "name": "ix_fleetlink_audit_robot_id",
+        "columns": [
+          "robot_id"
+        ],
+        "unique": false
+      }
+    ]
+  }
+]

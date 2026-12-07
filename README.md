@@ -10,6 +10,7 @@ Fleet connectivity and mission backend for simulated robotics systems.
 | [Week 2](weekly/week-02/README.md) | Protocol v1, robot REST API, simulator v0, and contract tests |
 | [Week 3](weekly/week-03/README.md) | Network lab, liveness, session recovery, telemetry replay, and measured link budget |
 | [Week 4](weekly/week-04/README.md) | Durable commands, expiry, deduplication, exclusive leases, audit, Fari events, and Java reference |
+| [Week 5](weekly/week-05/README.md) | Alembic schema, missions and assignment queue, history queries, retention, and measured indexes |
 
 The implementation continues under app/ and simulator/. Each weekly index links its documents, tests, and runnable tools.
 
@@ -30,6 +31,8 @@ uv run python -m simulator.run simulator/scenario.yaml --seconds 10
 Inspect robots at `http://127.0.0.1:8000/v1/robots` and OpenAPI at `http://127.0.0.1:8000/docs`. The gateway and API share an in-memory robot registry, so run one server worker for the v1 simulator.
 
 Week 4 command-enabled robots also require PostgreSQL, operator tokens, and a control lease. Follow the [Week 4 runbook](weekly/week-04/README.md) to configure them and use the operator command-line client.
+
+Week 5 persists telemetry and events by default and adds automatic mission assignment. Run `uv run alembic upgrade head` before starting the service. Follow the [Week 5 runbook](weekly/week-05/README.md) for provisioning, history queries and retention jobs. Set FLEET_STORE_ENABLED=false only for legacy protocol-only experiments that intentionally omit the history store.
 
 - [Architecture decisions and synthetic sizing](docs/W01_Architecture_Decisions.md)
 - [Service design and failure modes](docs/W01_Service_Design.md)

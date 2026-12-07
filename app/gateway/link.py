@@ -241,6 +241,10 @@ class Link:
             )
         if isinstance(payload, Telemetry):
             session.accept_telemetry(payload, message.sent_at)
+            if settings.fleet_store_enabled:
+                from app.services.missions import store as mission_store
+
+                await to_thread(mission_store.ingest, session, payload, message.sent_at)
             if payload.sample_seq is not None:
                 await self.send(
                     MessageType.TELEMETRY_ACK,
@@ -283,6 +287,14 @@ class Link:
                         session.executing_command_id = payload.command_id
         if isinstance(payload, RobotEvent):
             session.latest_event = payload
+            if settings.fleet_store_enabled:
+                from app.services.missions import store as mission_store
+
+                await to_thread(mission_store.ingest, session, payload, message.sent_at)
+        if message.msg_type == MessageType.HEARTBEAT and settings.fleet_store_enabled:
+            from app.services.missions import store as mission_store
+
+            await to_thread(mission_store.ingest, session)
 
     async def dispatch(self, session: RobotSession) -> None:
         deliveries, self.lease_end, self.lease_id = await to_thread(

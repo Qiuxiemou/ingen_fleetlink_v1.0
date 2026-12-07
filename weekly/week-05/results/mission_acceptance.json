@@ -1,0 +1,11 @@
+{
+  "mission_id": "7c4b71eb-8d28-4037-873c-d38ece359572",
+  "robot_id": "w05-023526b0-0001",
+  "status": "SUCCEEDED",
+  "completed_steps": 2,
+  "robot_completed_commands": 2,
+  "history_samples_before_restart": 40,
+  "history_survived_restart": true,
+  "queue_assignment": true,
+  "latest_mode": "STOPPED"
+}

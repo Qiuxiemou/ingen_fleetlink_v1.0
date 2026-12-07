@@ -189,7 +189,12 @@ async def main_async(args: argparse.Namespace) -> None:
                 "warning",
                 "--no-access-log",
             ],
-            env={**os.environ, "ROBOT_DEV_TOKEN": token, "LAB_PROBES": "true"},
+            env={
+                **os.environ,
+                "ROBOT_DEV_TOKEN": token,
+                "LAB_PROBES": "true",
+                "FLEET_STORE_ENABLED": "false",
+            },
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         ) as gateway:

@@ -11,7 +11,7 @@ from fastapi import (
     WebSocket,
     WebSocketDisconnect,
 )
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.core.config import settings
 from app.services import commands
@@ -94,6 +94,14 @@ async def storage_call(method, *args):
     except Conflict as exc:
         raise HTTPException(
             409, detail={"code": exc.code, "message": str(exc)}
+        ) from exc
+    except IntegrityError as exc:
+        raise HTTPException(
+            409,
+            detail={
+                "code": "REFERENCE_CONFLICT",
+                "message": "Conflicting identity or reference",
+            },
         ) from exc
     except SQLAlchemyError as exc:
         raise HTTPException(

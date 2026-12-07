@@ -68,7 +68,12 @@ async def main_async() -> None:
         "--log-level",
         "warning",
         "--no-access-log",
-        env={**os.environ, "ROBOT_DEV_TOKEN": token, "LAB_PROBES": "false"},
+        env={
+            **os.environ,
+            "ROBOT_DEV_TOKEN": token,
+            "LAB_PROBES": "false",
+            "FLEET_STORE_ENABLED": "false",
+        },
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )

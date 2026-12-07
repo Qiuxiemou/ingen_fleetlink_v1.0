@@ -5,7 +5,7 @@ from typing import cast
 from uuid import UUID, uuid4
 
 from fastapi.encoders import jsonable_encoder
-from sqlalchemy import Engine, inspect, or_, select, text
+from sqlalchemy import Engine, or_, select, text
 from sqlalchemy.orm import Session
 
 from app.db import database
@@ -47,37 +47,15 @@ class CommandStore:
         with self.lock:
             if self.initialized is self.engine:
                 return
-            with self.engine.begin() as connection:
-                if self.engine.dialect.name == "postgresql":
-                    connection.execute(text("SELECT pg_advisory_xact_lock(482749103)"))
-                Base.metadata.create_all(connection)
-                if "robot_status" not in {
-                    column["name"]
-                    for column in inspect(connection).get_columns("fleetlink_commands")
-                }:
-                    connection.execute(
-                        text(
-                            "ALTER TABLE fleetlink_commands ADD COLUMN robot_status VARCHAR(16)"
-                        )
-                    )
-                if self.engine.dialect.name == "postgresql":
-                    connection.execute(text("""
-                        CREATE OR REPLACE FUNCTION fleetlink_audit_immutable()
-                        RETURNS trigger LANGUAGE plpgsql AS $$
-                        BEGIN RAISE EXCEPTION 'fleetlink audit is append only'; END;
-                        $$
-                    """))
-                    connection.execute(text("""
-                        DO $$ BEGIN
-                        IF NOT EXISTS (SELECT 1 FROM pg_trigger
-                          WHERE tgname = 'fleetlink_audit_immutable_trigger'
-                          AND tgrelid = 'fleetlink_audit'::regclass) THEN
-                          CREATE TRIGGER fleetlink_audit_immutable_trigger
-                          BEFORE UPDATE OR DELETE ON fleetlink_audit
-                          FOR EACH ROW EXECUTE FUNCTION fleetlink_audit_immutable();
-                        END IF; END $$
-                    """))
-                else:
+            from app.db import fleet  # noqa: F401
+
+            if self.engine.dialect.name == "postgresql":
+                from app.db.schema import migrate
+
+                migrate(self.engine)
+            else:
+                with self.engine.begin() as connection:
+                    Base.metadata.create_all(connection)
                     for operation in ("UPDATE", "DELETE"):
                         connection.execute(
                             text(
@@ -89,6 +67,9 @@ class CommandStore:
             self.initialized = self.engine
 
     def _lease(self, session: Session, robot_id: str) -> LeaseRow:
+        from app.services.missions import ensure_robot
+
+        ensure_robot(session, robot_id)
         # The resource row exists before FOR UPDATE, including the first acquisition race.
         session.execute(
             text(
@@ -224,6 +205,7 @@ class CommandStore:
                     row.lease_id, row.acquired_at = str(uuid4()), now
                 row.holder, row.expires_at = operator, now + timedelta(seconds=ttl)
                 row.presence_id = presence_id
+                row.assignment_id = None
                 self._audit(
                     session,
                     robot_id,
@@ -340,6 +322,12 @@ class CommandStore:
         lease: LeaseRow,
         operators: Callable[[], dict[str, str]] | None,
     ) -> None:
+        if lease.assignment_id:
+            from app.db.fleet import AssignmentRow
+
+            assignment = session.get(AssignmentRow, lease.assignment_id)
+            if assignment and assignment.status == "ACTIVE":
+                return
         if (
             operators
             and lease.holder
@@ -431,6 +419,9 @@ class CommandStore:
         )
         if row.robot_status is None:
             row.robot_status = status
+        from app.services.missions import apply_result
+
+        apply_result(session, row, status)
 
     def feedback(
         self,

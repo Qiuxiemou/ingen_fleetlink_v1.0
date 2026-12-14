@@ -147,6 +147,8 @@ class EventRow(Base):
     event_id: Mapped[str] = mapped_column(String(36), primary_key=True)
     robot_id: Mapped[str] = mapped_column(ForeignKey("robots.robot_id"))
     captured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    acknowledged_by: Mapped[str | None] = mapped_column(String(64))
     event_type: Mapped[str] = mapped_column(String(64))
     payload: Mapped[dict] = mapped_column(JSON)
 
@@ -216,3 +218,14 @@ QUERY_INDEXES = [
         EventRow.event_id,
     ),
 ]
+
+
+class RuleRow(Base):
+    __tablename__ = "alert_rules"
+    rule_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    config: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    runtime: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+Index("ix_events_recent", EventRow.captured_at, EventRow.event_id)

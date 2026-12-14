@@ -1,0 +1,11 @@
+# Week 6 engineering log
+
+The hardest question this week was what the operator should see after the last good message. A robot can still be sending heartbeats while its position is no longer current. If the marker stays bright and the control panel remains enabled, an operator may act on the wrong location. I separated the link badge from the age of the position and used both to decide when to allow a command.
+
+The browser updates the age every hundred milliseconds, even when the gateway sends nothing. It considers both the source timestamp and the gateway receipt time. A delayed frame cannot turn back the estimated server clock. At 2.5 seconds the marker fades, the label says stale and the command button becomes unavailable. Replayed samples cannot restore control. The operator must also have a current lease. I added a second check after motion confirmation because an operator might leave that dialog open while the lease expires.
+
+I tested the decision with three simulated rovers and a browser connected to the real gateway. One rover ran a perimeter patrol while another passed through a controllable TCP relay. I added 450 milliseconds in each direction and submitted a command with a 150 millisecond lifetime. The command expired, the alert appeared and the operator acknowledged it. During a separate blackout the browser marked the position stale and disabled sending in 2.426 seconds. The unaffected robots continued reporting.
+
+A slow observer raised a related problem. Replaying a long queue of positions would show movement that had already happened. I gave each browser one frame of credit and kept a shared latest snapshot. An observer that withheld its acknowledgement for 2.3 seconds skipped fifteen intermediate frames. Across 1,085 distinct online observations, the median delivery time was 102 milliseconds and the 95th percentile was 171 milliseconds. These values cover the local path from gateway receipt to the browser frame notification.
+
+One regression test caught an alert timer surviving a brief return to normal battery levels. I fixed the reset and checked that the next low reading starts a new interval. I also verified that a second acknowledgement cannot overwrite the first operator. The next measurement I want is sustained ingestion under larger fleets, since this browser run only exercises three robots.

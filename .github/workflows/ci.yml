@@ -76,6 +76,23 @@ jobs:
           uv run python -m scripts.seed_fleet --days 2 --robots 3 --sites 1 --missions 10 --interval 3600 --namespace ci
           uv run python -m scripts.verify_missions
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: console/package-lock.json
+
+      - name: Console build and component tests
+        working-directory: console
+        run: |
+          npm ci
+          npm run build
+          npm test
+          npx playwright install --with-deps chromium
+
+      - name: Three-robot browser acceptance
+        run: uv run python -m scripts.verify_console
+
       - name: Resilience lab acceptance
         run: |
           trap 'docker compose -f lab/compose.yaml down' EXIT

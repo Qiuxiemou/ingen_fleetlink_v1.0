@@ -447,7 +447,7 @@ def test_migration_adopts_legacy_without_losing_commands(fleet_db):
     assert restored["state"] == original["state"]
     with Session(fleet_db.engine) as session:
         assert session.get(RobotRow, robot.robot_id) is not None
-        assert session.scalar(text("SELECT version_num FROM alembic_version")) == "003"
+        assert session.scalar(text("SELECT version_num FROM alembic_version")) == "004"
 
 
 def test_duplicate_and_expired_replay_cannot_resurrect_location(fleet_db):
@@ -522,3 +522,121 @@ def test_cancel_racing_assignment_cannot_leave_running_robot(fleet_db):
         event.remove(
             fleet_db.engine, "before_cursor_execute", pause_before_mission_lock
         )
+
+
+def test_hot_rule_duration_reset_cooldown_and_ack(fleet_db):
+    from app.services import alerts
+
+    robot = prepare(fleet_db)
+    client = TestClient(app, headers={"Authorization": "Bearer mission-test-token"})
+    assert TestClient(app).get("/v1/rules").status_code == 401
+    url = "/v1/rules/power"
+    assert client.put(
+        url,
+        json={
+            "kind": "LOW_BATTERY",
+            "site_id": "site",
+            "duration_seconds": 2,
+            "cooldown_seconds": 10,
+        },
+    ).is_success
+    assert "runtime" not in client.get("/v1/rules").json()["items"][0]
+    start = datetime.now(UTC) - timedelta(minutes=2)
+
+    def check(second, battery):
+        with Session(fleet_db.engine) as db, db.begin():
+            alerts.evaluate(
+                db,
+                {robot.robot_id: {"battery": battery, "state": "ONLINE"}},
+                start + timedelta(seconds=second),
+            )
+        return client.get("/v1/events?event_type=ALERT").json()["items"]
+
+    assert not check(0, 5)
+    assert not check(1, 90)
+    assert not check(2, 5)
+    assert not check(3, 5)
+    assert len(check(4, 5)) == 1
+    check(5, 90)
+    check(6, 4)
+    assert len(check(9, 4)) == 1
+    assert len(check(14, 4)) == 2
+    assert len(check(30, 4)) == 2
+    page = client.get("/v1/events?limit=1").json()
+    second = client.get(
+        "/v1/events", params={"limit": 1, "cursor": page["next_cursor"]}
+    ).json()
+    assert second["items"][0]["event_id"] != page["items"][0]["event_id"]
+    event_id = page["items"][0]["event_id"]
+    ack = client.post(f"/v1/events/{event_id}/acknowledge").json()
+    assert ack["acknowledged_by"] == "alice" and ack["acknowledged_at"]
+    assert alerts.acknowledge(event_id, "bob") == ack
+    assert client.delete(url).is_success
+    assert not client.get("/v1/rules").json()["items"]
+
+
+def test_mission_and_event_alerts(fleet_db):
+    from app.db.fleet import EventRow
+    from app.services import alerts
+
+    bot = prepare(fleet_db)
+    m = new_mission(fleet_db)
+    fleet_db.assign(m["mission_id"], bot.robot_id, 1, "alice")
+    kinds = {
+        "LINK_DEGRADED",
+        "MISSION_OFFLINE",
+        "STEP_STALLED",
+        "COMMAND_EXPIRED",
+        "INTERACTION_STARTED",
+    }
+    for k in kinds:
+        alerts.save(k, alerts.Policy(kind=k, expected_seconds=4, cooldown_seconds=0))
+    alerts.save("other", alerts.Policy(kind="LINK_DEGRADED", site_id="elsewhere"))
+    now = datetime.now(UTC)
+    with Session(fleet_db.engine) as db, db.begin():
+        for k in ("COMMAND_EXPIRED", "INTERACTION_STARTED"):
+            db.add(
+                EventRow(
+                    event_id=str(uuid4()),
+                    robot_id=bot.robot_id,
+                    captured_at=now,
+                    event_type=k,
+                    payload={},
+                )
+            )
+    for i, state in enumerate(["DEGRADED", "OFFLINE", "OFFLINE"]):
+        with Session(fleet_db.engine) as db, db.begin():
+            alerts.evaluate(
+                db, {bot.robot_id: {"state": state}}, now + timedelta(seconds=i * 5)
+            )
+    events = history.listing("events", {"event_type": "ALERT"})["items"]
+    assert len(events) == len(kinds)
+    assert {e["payload"]["kind"] for e in events} == kinds
+
+
+def test_console_auth_and_bounded_delivery(fleet_db, monkeypatch):
+    from starlette.websockets import WebSocketDisconnect
+
+    monkeypatch.setattr(settings, "fleet_store_enabled", True)
+    for rid in ("one", "two"):
+        robot = prepare(fleet_db, rid)
+        registry.robots[rid] = robot
+    with TestClient(app) as client:
+        with client.websocket_connect("/v1/console") as ws:
+            ws.send_json({"token": "wrong"})
+            with pytest.raises(WebSocketDisconnect):
+                ws.receive_json()
+        with client.websocket_connect("/v1/console") as ws:
+            ws.send_json(
+                {"token": "mission-test-token", "robot_ids": ["one"], "site_id": "site"}
+            )
+            first = ws.receive_json()
+            assert [r["robot_id"] for r in first["robots"]] == ["one"]
+            ws.send_json({"ack": first["sequence"], "subscribe": {"site_id": "other"}})
+            next_frame = ws.receive_json()
+            assert all(
+                not next_frame[k] for k in ("robots", "missions", "events", "commands")
+            )
+            ws.send_json({"ack": 0})
+            with pytest.raises(WebSocketDisconnect):
+                ws.receive_json()

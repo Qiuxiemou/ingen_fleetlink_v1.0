@@ -134,6 +134,18 @@ class CommandStore:
                 self._transition(session, row, "ACKED", reason, actor)
             if row.state == "ACKED":
                 self._transition(session, row, "EXECUTING", reason, actor)
+        if state == "EXPIRED":
+            from app.db.fleet import EventRow
+
+            session.add(
+                EventRow(
+                    event_id=str(uuid4()),
+                    robot_id=row.robot_id,
+                    captured_at=datetime.now(UTC),
+                    event_type="COMMAND_EXPIRED",
+                    payload={"command_id": row.command_id, "kind": row.kind},
+                )
+            )
         previous = row.state
         row.state, row.reason = state, reason
         self._audit(

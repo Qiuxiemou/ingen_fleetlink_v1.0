@@ -11,8 +11,9 @@ Fleet connectivity and mission backend for simulated robotics systems.
 | [Week 3](weekly/week-03/README.md) | Network lab, liveness, session recovery, telemetry replay, and measured link budget |
 | [Week 4](weekly/week-04/README.md) | Durable commands, expiry, deduplication, exclusive leases, audit, Fari events, and Java reference |
 | [Week 5](weekly/week-05/README.md) | Alembic schema, missions and assignment queue, history queries, retention, and measured indexes |
+| [Week 6](weekly/week-06/README.md) | React operator console, WebSocket delivery, alerts, browser acceptance and demo |
 
-The implementation continues under app/ and simulator/. Each weekly index links its documents, tests, and runnable tools.
+The implementation continues under app/, console/ and simulator/. Each weekly index links its documents, tests, and runnable tools.
 
 ## Local development
 

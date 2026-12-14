@@ -15,6 +15,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.responses import Response
 
+from app.api.console import Feed
+from app.api.console import router as console_router
 from app.api.control import active_operators
 from app.api.control import router as control_router
 from app.api.missions import router as missions_router
@@ -54,12 +56,15 @@ async def expire_commands() -> None:
 
 @asynccontextmanager
 async def lifespan(application: FastAPI):
+    application.state.feed = Feed()
+    publisher = asyncio.create_task(application.state.feed.run())
     worker = asyncio.create_task(expire_commands())
     try:
         yield
     finally:
         worker.cancel()
-        await asyncio.gather(worker, return_exceptions=True)
+        publisher.cancel()
+        await asyncio.gather(worker, publisher, return_exceptions=True)
 
 
 app = FastAPI(
@@ -72,6 +77,7 @@ app.include_router(robots_router)
 app.include_router(link_router)
 app.include_router(control_router)
 app.include_router(missions_router)
+app.include_router(console_router)
 
 
 @app.middleware("http")

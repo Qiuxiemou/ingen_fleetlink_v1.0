@@ -5,6 +5,11 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 .coverage
+console/node_modules/
+console/dist/
+console/test-results/
+console/playwright-report/
+console/.recordings/
 W01_Connectivity_Platform_Brief.docx
 W01_Service_Design_Doc.docx
 private/

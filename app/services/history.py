@@ -19,6 +19,7 @@ from app.db.fleet import (
     MissionStepRow,
     RetentionPolicyRow,
     RobotRow,
+    RuleRow,
     SiteRow,
     WaypointRow,
     ZoneRow,
@@ -75,6 +76,7 @@ def decode_cursor(token: str | None, scope: str) -> list | None:
 
 
 RESOURCES = {
+    "rules": (RuleRow, "rule_id", "rule_id"),
     "sites": (SiteRow, "site_id", "site_id"),
     "zones": (ZoneRow, "zone_id", "zone_id"),
     "waypoints": (WaypointRow, "waypoint_id", "waypoint_id"),
@@ -97,6 +99,22 @@ def listing(
     scope = fingerprint(kind, filters)
     key = decode_cursor(cursor, scope)
     statement = select(model)
+    if kind == "events" and not filters.get("robot_id"):
+        # Apply each platform's policy even on the fleet-wide event feed.
+        from sqlalchemy import func, literal_column
+
+        statement = (
+            statement.join(RobotRow, RobotRow.robot_id == EventRow.robot_id)
+            .outerjoin(
+                RetentionPolicyRow, RetentionPolicyRow.platform == RobotRow.platform
+            )
+            .where(
+                time_col
+                >= datetime.now(UTC).replace(second=0, microsecond=0)
+                - func.coalesce(RetentionPolicyRow.raw_days, 7)
+                * literal_column("INTERVAL '1 day'")
+            )
+        )
     if kind == "events" and filters.get("robot_id"):
         with Session(store.engine) as policy_session:
             robot = policy_session.get(RobotRow, filters["robot_id"])

@@ -1,0 +1,65 @@
+{
+  "evidence": {
+    "metricsRead": true,
+    "blackout": 21.15,
+    "risk": 21.96,
+    "advisoryOnly": true,
+    "offlineGauge": true,
+    "offline": 23.26,
+    "restore": 28.57,
+    "freshOnline": 36.85,
+    "end": 45.76
+  },
+  "captions": [
+    {
+      "time": 0.47,
+      "label": "01    /    FLEETLINK     •     WEEK 7",
+      "text": "Three live rovers share the site. Watch the link for Rover-0001."
+    },
+    {
+      "time": 5.93,
+      "label": "02    /    CLEAN LINK",
+      "text": "The operator holds a lease. Rover-0003 continues its patrol independently."
+    },
+    {
+      "time": 10.64,
+      "label": "03    /    NETWORK FADE",
+      "text": "The relay adds increasing delay to Rover-0001, up to 300 ms each way."
+    },
+    {
+      "time": 17.35,
+      "label": "04    /    PREDICTION",
+      "text": "The model checks for a possible disconnect within ten seconds."
+    },
+    {
+      "time": 21.96,
+      "label": "05    /    LINK AT RISK",
+      "text": "Risk alert. Commands still enabled."
+    },
+    {
+      "time": 23.26,
+      "label": "06    /    BLACKOUT",
+      "text": "The offline state disables commands. The other two rovers stay online."
+    },
+    {
+      "time": 28.57,
+      "label": "06    /    RESTORING THE LINK",
+      "text": "The relay is back. The simulator can reconnect."
+    },
+    {
+      "time": 29.9,
+      "label": "07    /    REPLAY",
+      "text": "The link is online. Controls wait for fresh telemetry while buffered samples replay."
+    },
+    {
+      "time": 36.85,
+      "label": "08    /    FRESH DATA",
+      "text": "Rover-0001 has caught up. Check lease ownership before issuing a command."
+    },
+    {
+      "time": 40.35,
+      "label": "09    /    HELD-OUT SIMULATION RESULTS",
+      "text": "The selected model reached 0.527 F1 with a median 3.6 s lead before OFFLINE."
+    }
+  ]
+}

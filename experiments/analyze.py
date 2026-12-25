@@ -17,6 +17,24 @@ from experiments.harness import ROOT
 def summarize():
     cfg = json.loads(Path("experiments/matrix.json").read_text())
     trials = pd.read_csv(ROOT / "trials.csv.gz")
+    expected = len(cfg["sizes"]) * (
+        len(cfg["one_way_ms"]) * len(cfg["loss_percent"]) + len(cfg["extra"])
+    )
+    assert trials.trial.is_unique and len(trials) == cfg["repeats"] * expected
+    trials["completion"] = trials.completed / trials.fleet
+    trials["mean_s"] = trials.total_s / trials.completed.where(trials.completed.gt(0))
+    reference = trials.loc[trials.profile == "d0_p0", ["fleet", "seed", "mean_s"]]
+    paired = trials.merge(
+        reference.rename(columns={"mean_s": "clean_mean_s"}),
+        on=["fleet", "seed"],
+        how="left",
+        validate="many_to_one",
+    )
+    assert paired.clean_mean_s.gt(0).all()
+    paired["inflation"] = paired.mean_s / paired.clean_mean_s - 1
+    paired.drop(columns=["rtt_ms"]).to_csv(
+        ROOT / "paired.csv", index=False, float_format="%.6f", lineterminator="\n"
+    )
     records = []
     for (profile, size), g in trials.groupby(["profile", "fleet"], sort=False):
         assert g.rep.nunique() == len(g) == cfg["repeats"]

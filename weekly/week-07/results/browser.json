@@ -1,0 +1,7 @@
+{
+  "onlineSamples": 258,
+  "p50_ms": 100,
+  "p95_ms": 163,
+  "skippedFrames": 16,
+  "staleAndDisabled_ms": 2168
+}

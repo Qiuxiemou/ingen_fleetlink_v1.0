@@ -40,13 +40,16 @@ async def pipe(reader, writer, profile):
                 while profile.read_text().strip() == "blackout":
                     await asyncio.sleep(0.03)
                 return
-            await chunks.put((loop.time() + (0.45 if mode == "delay" else 0), chunk))
+            delay = 0.45 if mode == "delay" else 0.0
+            if mode.startswith("ms="):
+                delay = float(mode[3:]) / 1000
+            await chunks.put((loop.time() + delay, chunk))
     finally:
         sender.cancel()
         await asyncio.gather(sender, return_exceptions=True)
 
 
-async def run(record, folder, url):
+async def run(record, folder, url, risk_demo=False):
     profile = folder / "profile"
     profile.write_text("clean")
     token, operator = secrets.token_urlsafe(24), secrets.token_urlsafe(24)
@@ -62,6 +65,9 @@ async def run(record, folder, url):
         "W06_PROFILE": str(profile),
         "W06_RECORD": str(int(record)),
     }
+
+    if risk_demo:
+        env["LINK_PREDICTOR_ENABLED"] = "true"
 
     async def proxy(reader, writer):
         upstream, out = await asyncio.open_connection("127.0.0.1", 18806)
@@ -189,8 +195,11 @@ async def run(record, folder, url):
                 )
             test = await asyncio.create_subprocess_exec(
                 "node",
-                "node_modules/@playwright/test/cli.js",
-                "test",
+                *(
+                    ["record-risk.cjs"]
+                    if risk_demo
+                    else ["node_modules/@playwright/test/cli.js", "test"]
+                ),
                 cwd="console",
                 env=env,
             )
@@ -211,6 +220,7 @@ async def run(record, folder, url):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--record", action="store_true")
+    parser.add_argument("--risk-demo", action="store_true")
     args = parser.parse_args()
     base = make_url(os.environ["FLEETLINK_TEST_DATABASE_URL"])
     engine = create_engine(base)
@@ -222,7 +232,7 @@ def main():
             {"options": "-csearch_path=" + schema}
         ).render_as_string(hide_password=False)
         with tempfile.TemporaryDirectory() as folder:
-            asyncio.run(run(args.record, Path(folder), url))
+            asyncio.run(run(args.record, Path(folder), url, args.risk_demo))
     finally:
         with engine.begin() as db:
             db.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))

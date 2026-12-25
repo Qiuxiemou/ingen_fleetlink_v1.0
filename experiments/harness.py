@@ -25,7 +25,7 @@ ROOT = Path("weekly/week-07/results")
 
 
 def windows(history, offline, seconds):
-    """Samples at integer seconds. Never mark right-censored negatives."""
+    """Samples at one-second intervals on a seeded phase. Never mark right-censored negatives."""
     for t, features in history:
         if t + 10 > seconds:
             continue

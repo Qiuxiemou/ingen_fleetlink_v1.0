@@ -1,0 +1,56 @@
+[
+  {
+    "profile": "d0_p0",
+    "fleet": 1,
+    "status": {
+      "SUCCEEDED": 1
+    },
+    "robot_reasons": {
+      "completed": 4
+    },
+    "assignment_codes": {
+      "201": 1
+    },
+    "observed_s": 12.8,
+    "scored_robot_frames": 93,
+    "flagged": 0,
+    "reconnects": 0
+  },
+  {
+    "profile": "d0_p0",
+    "fleet": 10,
+    "status": {
+      "SUCCEEDED": 1,
+      "FAILED": 9
+    },
+    "robot_reasons": {
+      "completed": 16,
+      "LEASE_OR_CLOCK_UNSAFE": 9
+    },
+    "assignment_codes": {
+      "201": 10
+    },
+    "observed_s": 13.81,
+    "scored_robot_frames": 900,
+    "flagged": 18,
+    "reconnects": 0
+  },
+  {
+    "profile": "d0_p0",
+    "fleet": 25,
+    "status": {
+      "FAILED": 25
+    },
+    "robot_reasons": {
+      "CLOCK_UNCERTAIN": 22,
+      "HEARTBEAT_ACK_TIMEOUT": 3
+    },
+    "assignment_codes": {
+      "201": 25
+    },
+    "observed_s": 7.97,
+    "scored_robot_frames": 626,
+    "flagged": 318,
+    "reconnects": 27
+  }
+]

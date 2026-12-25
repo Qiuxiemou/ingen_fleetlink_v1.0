@@ -1,0 +1,11 @@
+# Week 7 engineering log
+
+My most surprising result was that the gateway could keep 250 simulated rovers connected while a group of 25 struggled to finish a short patrol. In the telemetry test, three viewers watched 250 rovers send five samples per second. After batching, PostgreSQL committed about 1,241 samples per second and the clients recorded no reconnects. In a separate test with the proxy and 25 simultaneous assignments, the first optimized run ended with fifteen failed missions and ten paused. A repeat completed seventeen. Both runs kept the connections open.
+
+The difference made me reconsider what I meant by capacity. Saving a position is a short database operation that the gateway can combine with other writes. A patrol depends on a sequence of events arriving on time. The robot needs a recent clock estimate and a valid lease. It can receive a perfectly valid command and still have to refuse it because its estimate has become too uncertain. A link can stay open throughout that sequence.
+
+I had to decide what to do when a telemetry write was still pending and a heartbeat arrived. I considered increasing the clock tolerance, acknowledging a sample as soon as it entered the queue, or allowing the reader to handle a small number of messages ahead of persistence. Increasing the tolerance would weaken the expiry check. An early receipt would tell a reconnecting robot that it could discard a sample even if the database transaction later failed.
+
+I chose an eight-frame inbox. The reader checks message order and replies to heartbeats. The writer advances the durable telemetry sequence only after commit. I tested this by holding a write open and checking that a heartbeat passed while the sample remained unacknowledged. With the earlier scheduler and lease changes already in place, the direct 25-rover test went from zero completed routes to 23, then 24 on a repeat.
+
+The proxy results still vary too much to promise reliable patrols at that size. I would next repeat the same assignments under fixed host load and measure how long heartbeats and lease renewals wait at each stage. For now, I would report telemetry throughput and completed routes separately. An operator needs both numbers to decide how much work to assign.

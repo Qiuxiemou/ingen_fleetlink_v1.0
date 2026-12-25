@@ -1,0 +1,46 @@
+........................................................................ [ 91%]
+.......                                                                  [100%]
+=============================== tests coverage ================================
+______________ coverage: platform win32, python 3.11.18-final-0 _______________
+
+Name                             Stmts   Miss  Cover
+----------------------------------------------------
+app\__init__.py                      0      0   100%
+app\api\__init__.py                  0      0   100%
+app\api\console.py                 162     21    87%
+app\api\control.py                  62     13    79%
+app\api\missions.py                 90     23    74%
+app\api\robots.py                  100     12    88%
+app\core\__init__.py                 0      0   100%
+app\core\config.py                  15      0   100%
+app\core\logging.py                 25      1    96%
+app\core\metrics.py                 35      0   100%
+app\db\__init__.py                   0      0   100%
+app\db\commands.py                  43      0   100%
+app\db\database.py                  12      0   100%
+app\db\fleet.py                    116      0   100%
+app\db\schema.py                    11      0   100%
+app\gateway\__init__.py              0      0   100%
+app\gateway\link.py                283     71    75%
+app\main.py                        122     11    91%
+app\models\__init__.py               0      0   100%
+app\models\control.py               32      0   100%
+app\models\fleet.py                 49      6    88%
+app\models\protocol.py             126      2    98%
+app\services\__init__.py             0      0   100%
+app\services\alerts.py             131     11    92%
+app\services\commands.py           266     27    90%
+app\services\history.py            114     12    89%
+app\services\ingestion.py           62      0   100%
+app\services\link_predictor.py      35      5    86%
+app\services\link_quality.py        51      0   100%
+app\services\missions.py           317     40    87%
+app\services\retention.py           31      3    90%
+app\services\robots.py              61      1    98%
+simulator\__init__.py                0      0   100%
+simulator\command_safety.py        134     10    93%
+simulator\resilience.py            226    122    46%
+simulator\run.py                   176     20    89%
+----------------------------------------------------
+TOTAL                             2887    411    86%
+79 passed in 55.68s

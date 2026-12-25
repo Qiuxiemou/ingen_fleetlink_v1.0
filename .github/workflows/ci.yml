@@ -110,3 +110,17 @@ jobs:
         run: |
           docker run --rm -v "${PWD}/clients/java:/client" -w /client maven:3.9-eclipse-temurin-17 mvn -q package
           uv run python -m scripts.verify_java
+
+  stack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build a clean stack and verify advancing telemetry
+        run: |
+          python3 scripts/bootstrap.py
+          docker compose --env-file .env.compose --profile metrics up -d --build --wait --wait-timeout 100
+          python3 scripts/check_stack.py --metrics
+      - name: Stop the isolated CI project
+        if: always()
+        run: docker compose --env-file .env.compose --profile metrics down

@@ -1,6 +1,9 @@
 import json
 import logging
+from contextvars import ContextVar
 from datetime import UTC, datetime
+
+correlation: ContextVar[str | None] = ContextVar("correlation", default=None)
 
 
 class JSONFormatter(logging.Formatter):
@@ -11,6 +14,8 @@ class JSONFormatter(logging.Formatter):
             "message": record.getMessage(),
         }
 
+        if cid := correlation.get():
+            log_data["correlation_id"] = cid
         for field in (
             "request_id",
             "connection_id",

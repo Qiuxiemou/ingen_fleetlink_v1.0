@@ -1,5 +1,6 @@
 import sqlite3
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID
@@ -87,7 +88,16 @@ class CommandJournal:
 
 
 class CommandSafety:
-    def __init__(self, robot: Robot, journal: CommandJournal):
+    def __init__(
+        self,
+        robot: Robot,
+        journal: CommandJournal,
+        *,
+        monotonic: Callable[[], float] = time.perf_counter,
+        wall: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ):
+        self.monotonic = monotonic
+        self.wall = wall
         self.robot = robot
         self.journal = journal
         self.offset = 0.0
@@ -99,7 +109,7 @@ class CommandSafety:
     def observe_clock(
         self, server_time: datetime, sent_wall: datetime, sent_clock: float
     ) -> None:
-        elapsed = max(0, time.perf_counter() - sent_clock)
+        elapsed = max(0, self.monotonic() - sent_clock)
         midpoint = sent_wall + timedelta(seconds=elapsed / 2)
         self.offset = (server_time - midpoint).total_seconds()
         self.uncertainty = elapsed / 2 + 0.005
@@ -108,11 +118,11 @@ class CommandSafety:
                 self.robot.command.expires_at - self.server_now()
             ).total_seconds() - self.uncertainty
             self.command_deadline = min(
-                self.command_deadline, time.perf_counter() + remaining
+                self.command_deadline, self.monotonic() + remaining
             )
 
     def server_now(self) -> datetime:
-        return datetime.now(UTC) + timedelta(seconds=self.offset)
+        return self.wall() + timedelta(seconds=self.offset)
 
     def clock_safe(self) -> bool:
         return self.uncertainty <= 0.1 and abs(self.offset) <= 2
@@ -201,12 +211,11 @@ class CommandSafety:
                 else []
             )
             return [], cancelled + [result]
-        self.command_deadline = time.perf_counter() + max(
+        self.command_deadline = self.monotonic() + max(
             0, (command.expires_at - now).total_seconds()
         )
         self.lease_deadline = (
-            time.perf_counter()
-            + max(0, (command.lease_expires_at - now).total_seconds())
+            self.monotonic() + max(0, (command.lease_expires_at - now).total_seconds())
             if command.lease_expires_at
             else self.command_deadline
         )
@@ -229,7 +238,7 @@ class CommandSafety:
             and self.clock_safe()
         ):
             now = self.server_now() + timedelta(seconds=self.uncertainty)
-            self.lease_deadline = time.perf_counter() + max(
+            self.lease_deadline = self.monotonic() + max(
                 0, (expires_at - now).total_seconds()
             )
 
@@ -249,16 +258,16 @@ class CommandSafety:
 
     def advance(self, dt: float):
         if self.robot.command:
-            remaining = self.command_deadline - time.perf_counter()
+            remaining = self.command_deadline - self.monotonic()
             if remaining <= 0:
                 results = self.hold("EXECUTION_TTL_ELAPSED", expired=True)
                 telemetry, _ = self.robot.advance(0)
                 return telemetry, results
-            if self.lease_deadline <= time.perf_counter() or not self.clock_safe():
+            if self.lease_deadline <= self.monotonic() or not self.clock_safe():
                 results = self.hold("LEASE_OR_CLOCK_UNSAFE")
                 telemetry, _ = self.robot.advance(0)
                 return telemetry, results
-            dt = min(dt, remaining, max(0, self.lease_deadline - time.perf_counter()))
+            dt = min(dt, remaining, max(0, self.lease_deadline - self.monotonic()))
         telemetry, result = self.robot.advance(dt)
         if result:
             self.journal.finish(result)

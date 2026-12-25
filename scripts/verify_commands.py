@@ -191,6 +191,7 @@ async def scenario(
                         "expired_at_robot": sum(
                             row["status"] == "expired" for row in records
                         ),
+                        "deadman_lag_ms": robot.deadman_lag_ms,
                         "resumption_reconciled": resume_checked,
                         "audit_events": len(audit),
                     }

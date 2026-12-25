@@ -51,12 +51,10 @@ it("gates commands on lease, expiry, replay, connectivity and freshness", async 
   const { rerender } = render(panel());
   const send = () => screen.getByText("Send command") as HTMLButtonElement;
   expect(send().disabled).toBe(true);
-  const fetch = vi
-    .fn()
-    .mockResolvedValue({
-      ok: true,
-      json: async () => ({ expires_at: new Date(now + 10000).toISOString() }),
-    });
+  const fetch = vi.fn().mockResolvedValue({
+    ok: true,
+    json: async () => ({ expires_at: new Date(now + 10000).toISOString() }),
+  });
   vi.stubGlobal("fetch", fetch);
   fireEvent.click(screen.getByText("Acquire control"));
   await waitFor(() => expect(send().disabled).toBe(false));
@@ -79,4 +77,19 @@ it("gates commands on lease, expiry, replay, connectivity and freshness", async 
   expect(send().disabled).toBe(true);
   rerender(panel(bot, 0, false));
   expect(send().disabled).toBe(true);
+});
+it("shows risk as advice without changing command eligibility", () => {
+  const atRisk = { ...bot, link_at_risk: true };
+  const { rerender } = render(
+    <>
+      <Badge bot={atRisk} now={now} />
+      <Control token="test" bot={atRisk} now={now} online={true} />
+    </>,
+  );
+  expect(screen.getByText("LINK AT RISK")).toBeTruthy();
+  expect(
+    (screen.getByText("Acquire control") as HTMLButtonElement).disabled,
+  ).toBe(false);
+  rerender(<Badge bot={{ ...atRisk, state: "OFFLINE" }} now={now} />);
+  expect(screen.queryByText("LINK AT RISK")).toBeNull();
 });

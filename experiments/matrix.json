@@ -1,0 +1,9 @@
+{
+  "seed": 1707, "repeats": 100, "sizes": [1,10,25],
+  "one_way_ms": [0,50,100,300], "loss_percent": [0,5,10],
+  "extra": ["fade","sudden","recovery"],
+  "seconds": 36, "dispatch_at": 3, "ttl_s": 4,
+  "speed": 1, "waypoints": [[3,0],[3,3],[0,3],[0,0]],
+  "min_completion": 0.90, "max_inflation": 0.25,
+  "uplink_mbps": 10
+}

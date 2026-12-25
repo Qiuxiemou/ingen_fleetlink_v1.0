@@ -4,11 +4,12 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 from fastapi.encoders import jsonable_encoder
-from sqlalchemy import delete, select, text
+from sqlalchemy import delete, or_, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.db.commands import AuditRow, CommandRow, LeaseRow
 from app.db.fleet import (
     AssignmentRow,
@@ -635,13 +636,34 @@ class MissionStore(CommandStore):
     def tick(self) -> None:
         self.ensure()
         with Session(self.engine) as read:
-            robot_ids = list(
-                read.scalars(
-                    select(AssignmentRow.robot_id).where(
-                        AssignmentRow.status == "ACTIVE"
+            candidates = select(AssignmentRow.robot_id).where(
+                AssignmentRow.status == "ACTIVE"
+            )
+            if settings.scheduler_prefilter:
+                # Read only candidates due for a step, a terminal check or a lease
+                # renewal. The existing transaction below revalidates all three.
+                candidates = (
+                    candidates.outerjoin(
+                        LeaseRow, LeaseRow.robot_id == AssignmentRow.robot_id
+                    )
+                    .outerjoin(
+                        CommandRow,
+                        CommandRow.command_id == AssignmentRow.current_command_id,
+                    )
+                    .where(
+                        or_(
+                            CommandRow.state.is_(None),
+                            CommandRow.state.in_(TERMINAL),
+                            LeaseRow.lease_id.is_(None),
+                            LeaseRow.assignment_id.is_(None),
+                            LeaseRow.assignment_id != AssignmentRow.assignment_id,
+                            LeaseRow.expires_at.is_(None),
+                            LeaseRow.expires_at
+                            < datetime.now(UTC) + timedelta(seconds=2),
+                        )
                     )
                 )
-            )
+            robot_ids = list(read.scalars(candidates))
         for robot_id in sorted(robot_ids):
             with self.lock, Session(self.engine) as session, session.begin():
                 lease = self._lease(session, robot_id)

@@ -1,0 +1,104 @@
+{
+  "split": [
+    {
+      "rows": 63907,
+      "positive": 3562,
+      "trials": 2700
+    },
+    {
+      "rows": 21283,
+      "positive": 1194,
+      "trials": 900
+    },
+    {
+      "rows": 21297,
+      "positive": 1187,
+      "trials": 900
+    }
+  ],
+  "models": {
+    "threshold": {
+      "validation_f1": 0.0411,
+      "threshold": 0.5,
+      "precision": 0.0255,
+      "recall": 0.1003,
+      "f1": 0.0406,
+      "events_warned": 119,
+      "events_visible": 120,
+      "median_first_lead_s": 0.6
+    },
+    "logistic": {
+      "validation_f1": 0.5008,
+      "threshold": 0.25,
+      "precision": 0.4606,
+      "recall": 0.428,
+      "f1": 0.4437,
+      "events_warned": 120,
+      "events_visible": 120,
+      "median_first_lead_s": 4.82
+    },
+    "forest": {
+      "validation_f1": 0.5155,
+      "threshold": 0.3,
+      "precision": 0.6037,
+      "recall": 0.4684,
+      "f1": 0.5275,
+      "events_warned": 120,
+      "events_visible": 120,
+      "median_first_lead_s": 3.6
+    },
+    "boost": {
+      "validation_f1": 0.5116,
+      "threshold": 0.3,
+      "precision": 0.5991,
+      "recall": 0.4381,
+      "f1": 0.5061,
+      "events_warned": 120,
+      "events_visible": 120,
+      "median_first_lead_s": 2.62
+    }
+  },
+  "selected": "forest",
+  "by_scenario": {
+    "fade": {
+      "flagged": 465,
+      "windows": 1291,
+      "precision": 1.0,
+      "recall": 0.7828,
+      "f1": 0.8782,
+      "events_warned": 60,
+      "events_visible": 60,
+      "median_first_lead_s": 7.6
+    },
+    "sudden": {
+      "flagged": 91,
+      "windows": 1260,
+      "precision": 1.0,
+      "recall": 0.1535,
+      "f1": 0.2661,
+      "events_warned": 60,
+      "events_visible": 60,
+      "median_first_lead_s": 1.05
+    },
+    "recovery": {
+      "flagged": 358,
+      "windows": 1442,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "events_warned": 0,
+      "events_visible": 0,
+      "median_first_lead_s": null
+    },
+    "d": {
+      "flagged": 7,
+      "windows": 17304,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "events_warned": 0,
+      "events_visible": 0,
+      "median_first_lead_s": null
+    }
+  }
+}

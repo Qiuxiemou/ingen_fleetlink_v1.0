@@ -1,8 +1,10 @@
+import asyncio
 import hmac
 import json
 import logging
 import time
 from asyncio import timeout, to_thread
+from copy import copy
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
@@ -11,7 +13,10 @@ from pydantic import BaseModel, ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.control import active_operators
+from app.core import metrics
 from app.core.config import settings
+from app.core.logging import correlation
+from app.db import database
 from app.models.protocol import (
     MAX_MESSAGE_BYTES,
     VERSION,
@@ -31,7 +36,7 @@ from app.models.protocol import (
     TelemetryAck,
     Welcome,
 )
-from app.services import commands
+from app.services import commands, missions
 from app.services.commands import OUTCOMES, Conflict
 from app.services.link_quality import OFFLINE_SECONDS
 from app.services.robots import RobotSession, registry
@@ -59,6 +64,10 @@ class LinkError(Exception):
 class Link:
     def __init__(self, socket: WebSocket):
         self.socket = socket
+        self.inbox: asyncio.Queue[tuple[Envelope, BaseModel] | Exception] = (
+            asyncio.Queue(8)
+        )
+        self.reader: asyncio.Task[None] | None = None
         self.session: RobotSession | None = None
         self.session_generation = -1
         self.robot_id: str | None = None
@@ -194,6 +203,7 @@ class Link:
             Welcome(
                 session_id=session.session_id,
                 server_time=datetime.now(UTC),
+                report_depth=True if "buffer-depth-v1" in hello.capabilities else None,
                 resumed=hello.resume_session_id is not None,
                 last_ack_seq=session.last_sample_seq,
             ),
@@ -203,9 +213,10 @@ class Link:
                 else None
             ),
         )
+        metrics.handshakes.labels("resumed" if hello.resume_session_id else "new").inc()
         return session
 
-    async def process(self, session: RobotSession) -> None:
+    async def validated(self, session: RobotSession) -> tuple[Envelope, BaseModel]:
         message = await self.receive()
         if (
             message.robot_id != session.robot_id
@@ -223,6 +234,7 @@ class Link:
         payload = model.model_validate(message.payload)
         self.expected_seq += 1
         session.last_seen = datetime.now(UTC)
+        metrics.messages.labels(message.msg_type.value).inc()
         session.quality.received_frames += 1
         if message.msg_type == MessageType.HEARTBEAT:
             session.quality.heartbeat(time.monotonic())
@@ -239,22 +251,48 @@ class Link:
                     lease_id=UUID(self.lease_id) if self.lease_id else None,
                 ),
             )
-        if isinstance(payload, Telemetry):
-            session.accept_telemetry(payload, message.sent_at)
-            if settings.fleet_store_enabled:
-                from app.services.missions import store as mission_store
+        if isinstance(payload, HeartbeatAck):
+            sent = self.pending_heartbeats.pop(payload.ack_seq, None)
+            if sent is not None:
+                session.quality.heartbeat(time.monotonic())
+                latency = time.perf_counter() - sent
+                metrics.rtt.observe(latency)
+                session.quality.observe_rtt(latency * 1000)
+        return message, payload
 
-                await to_thread(mission_store.ingest, session, payload, message.sent_at)
+    async def read_ahead(self, session: RobotSession) -> None:
+        # Keep heartbeat replies ahead of SQL waits. Validation and sequence
+        # checks remain in wire order. Only the writer may confirm persistence.
+        while True:
+            try:
+                item = await self.validated(session)
+            except (ValidationError, LinkError) as exc:
+                await self.inbox.put(exc)
+            except (WebSocketDisconnect, RuntimeError, OSError) as exc:
+                await self.inbox.put(exc)
+                return
+            else:
+                await self.inbox.put(item)
+
+    async def process(self, session: RobotSession) -> None:
+        async with timeout(0.25):
+            if self.reader is None:
+                message, payload = await self.validated(session)
+            else:
+                item = await self.inbox.get()
+                if isinstance(item, Exception):
+                    raise item
+                message, payload = item
+        if isinstance(payload, Telemetry):
+            if settings.fleet_store_enabled:
+                await self.persist(session, payload, message.sent_at)
+            # Only committed sequences can be acknowledged on reconnect.
+            session.accept_telemetry(payload, message.sent_at)
             if payload.sample_seq is not None:
                 await self.send(
                     MessageType.TELEMETRY_ACK,
                     TelemetryAck(sample_seq=session.last_sample_seq),
                 )
-        if isinstance(payload, HeartbeatAck):
-            sent = self.pending_heartbeats.pop(payload.ack_seq, None)
-            if sent is not None:
-                session.quality.heartbeat(time.monotonic())
-                session.quality.observe_rtt((time.perf_counter() - sent) * 1000)
         if isinstance(payload, CommandAck):
             sent = self.pending_commands.pop(payload.command_id, None)
             if sent is not None:
@@ -292,9 +330,21 @@ class Link:
 
                 await to_thread(mission_store.ingest, session, payload, message.sent_at)
         if message.msg_type == MessageType.HEARTBEAT and settings.fleet_store_enabled:
-            from app.services.missions import store as mission_store
+            await self.persist(session)
 
-            await to_thread(mission_store.ingest, session)
+    async def persist(
+        self,
+        session: RobotSession,
+        payload: Telemetry | None = None,
+        stamp: datetime | None = None,
+    ) -> None:
+        if settings.batch_ingest and database.engine.dialect.name == "postgresql":
+            await self.socket.app.state.writer.persist(session, payload, stamp)
+        else:
+            pending = copy(session)
+            if payload and stamp:
+                pending.accept_telemetry(payload, stamp)
+            await to_thread(missions.store.ingest, pending, payload, stamp)
 
     async def dispatch(self, session: RobotSession) -> None:
         deliveries, self.lease_end, self.lease_id = await to_thread(
@@ -318,7 +368,9 @@ class Link:
 async def robot_link(socket: WebSocket) -> None:
     await socket.accept()
     link = Link(socket)
-    context = {"connection_id": str(uuid4()), "robot_id": None}
+    identity = str(uuid4())
+    correlation.set(identity)
+    context = {"connection_id": identity, "robot_id": None}
     try:
         try:
             async with timeout(5):
@@ -333,6 +385,12 @@ async def robot_link(socket: WebSocket) -> None:
             return
         context["robot_id"] = session.robot_id
         logger.info("Robot connected", extra=context)
+        if (
+            settings.heartbeat_read_ahead
+            and "commands-v1" in session.capabilities
+            and not settings.lab_probes
+        ):
+            link.reader = asyncio.create_task(link.read_ahead(session))
         while True:
             try:
                 if (
@@ -366,13 +424,15 @@ async def robot_link(socket: WebSocket) -> None:
                                 for key, sent in link.pending_commands.items()
                                 if time.perf_counter() - sent < OFFLINE_SECONDS
                             }
+                    for sent_at in link.pending_heartbeats.values():
+                        if time.perf_counter() - sent_at >= OFFLINE_SECONDS:
+                            session.quality.probe_misses.append(1)
                     link.pending_heartbeats = {
                         seq: sent
                         for seq, sent in link.pending_heartbeats.items()
                         if time.perf_counter() - sent < OFFLINE_SECONDS
                     }
-                async with timeout(0.25):
-                    await link.process(session)
+                await link.process(session)
             except TimeoutError:
                 continue
             except ValidationError:
@@ -398,6 +458,9 @@ async def robot_link(socket: WebSocket) -> None:
     except WebSocketDisconnect:
         pass
     finally:
+        if link.reader is not None:
+            link.reader.cancel()
+            await asyncio.gather(link.reader, return_exceptions=True)
         if (
             link.session is not None
             and link.session.connection_generation == link.session_generation

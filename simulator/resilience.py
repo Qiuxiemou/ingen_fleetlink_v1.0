@@ -44,12 +44,14 @@ class ResilientRobot:
         self.last_server_seq = 0
         self.last_response = time.monotonic()
         self.connected = False
+        self.report_depth = False
         self.generated = 0
         self.dropped = 0
         self.sent = 0
         self.replayed = 0
         self.reconnects = 0
         self.max_buffer = 0
+        self.deadman_lag_ms: list[float] = []
         self.results: deque[CommandResult] = deque()
         self.ended = asyncio.Event()
         self.safety: CommandSafety | None = None
@@ -79,7 +81,17 @@ class ResilientRobot:
             await asyncio.sleep(max(0, start + tick / physics_hz - time.monotonic()))
             if self.safety:
                 if time.monotonic() - self.last_heartbeat_ack >= OFFLINE_SECONDS:
+                    moving = self.robot.command is not None
                     self.results.extend(self.safety.hold("HEARTBEAT_ACK_TIMEOUT"))
+                    if moving:
+                        self.deadman_lag_ms.append(
+                            (
+                                time.monotonic()
+                                - self.last_heartbeat_ack
+                                - OFFLINE_SECONDS
+                            )
+                            * 1000
+                        )
                 telemetry, results = self.safety.advance(1 / physics_hz)
                 self.results.extend(results)
             else:
@@ -205,7 +217,14 @@ class ResilientRobot:
                     replayed = (telemetry.sample_seq or 0) <= replay_until
                     await peer.send(
                         MessageType.TELEMETRY,
-                        telemetry.model_copy(update={"replayed": replayed}),
+                        telemetry.model_copy(
+                            update={
+                                "replayed": replayed,
+                                "buffer_depth": (
+                                    len(self.buffer) if self.report_depth else None
+                                ),
+                            }
+                        ),
                         sent_at=captured,
                     )
                     cursor = telemetry.sample_seq or cursor
@@ -224,7 +243,11 @@ class ResilientRobot:
                 MessageType.HELLO,
                 Hello(
                     token=self.token,
-                    capabilities=["simulated-motion", "resilience-v1"]
+                    capabilities=[
+                        "simulated-motion",
+                        "resilience-v1",
+                        "buffer-depth-v1",
+                    ]
                     + (["commands-v1"] if self.safety else []),
                     resume_session_id=self.session_id,
                     last_ack_seq=self.last_ack,
@@ -249,6 +272,7 @@ class ResilientRobot:
                 or welcome.last_ack_seq > self.generated
             ):
                 raise RuntimeError("Invalid WELCOME")
+            self.report_depth = bool(welcome.report_depth)
             if self.session_id is not None:
                 self.reconnects += 1
             self.session_id = peer.session_id = welcome.session_id

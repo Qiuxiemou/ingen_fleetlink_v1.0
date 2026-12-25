@@ -5,6 +5,7 @@ from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy.exc import IntegrityError
 
 from app.api.control import Operator, storage_call
+from app.core import metrics
 from app.db.fleet import RetentionPolicyRow, SiteRow, WaypointRow, ZoneRow
 from app.models.fleet import (
     AssignmentInput,
@@ -29,6 +30,10 @@ Cursor = Annotated[str | None, Query(max_length=4096)]
 async def call(method, *args):
     try:
         return await storage_call(method, *args)
+    except HTTPException as exc:
+        if exc.status_code == 409 and method == missions.store.assign:
+            metrics.conflicts.inc()
+        raise
     except IntegrityError as exc:
         raise HTTPException(
             409,

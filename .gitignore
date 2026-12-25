@@ -15,3 +15,6 @@ W01_Service_Design_Doc.docx
 private/
 .fleetlink-state/
 clients/java/target/
+.env.compose
+.ipynb_checkpoints/
+experiments/.cache/

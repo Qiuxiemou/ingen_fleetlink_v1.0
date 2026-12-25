@@ -1,0 +1,13 @@
+seed: 17
+robot_prefix: Rover
+robot_count: 3
+duration_seconds: 31536000
+command_safety: true
+state_directory: .fleetlink-state
+telemetry_hz: 5
+speed_mps: 1
+waypoints:
+  - {x: 0, y: 0}
+  - {x: 3, y: 0}
+  - {x: 3, y: 3}
+  - {x: 0, y: 3}

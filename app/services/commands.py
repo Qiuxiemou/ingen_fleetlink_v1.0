@@ -1,5 +1,6 @@
 import threading
 from collections.abc import Callable
+from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from typing import cast
 from uuid import UUID, uuid4
@@ -8,6 +9,7 @@ from fastapi.encoders import jsonable_encoder
 from sqlalchemy import Engine, or_, select, text
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.db import database
 from app.db.commands import AuditRow, Base, CommandRow, LeaseRow
 from app.models.protocol import Command, CommandKind, Point, SubmitCommand
@@ -69,18 +71,25 @@ class CommandStore:
     def _lease(self, session: Session, robot_id: str) -> LeaseRow:
         from app.services.missions import ensure_robot
 
-        ensure_robot(session, robot_id)
-        # The resource row exists before FOR UPDATE, including the first acquisition race.
-        session.execute(
-            text(
-                "INSERT INTO fleetlink_leases (robot_id) VALUES (:robot_id) "
-                "ON CONFLICT (robot_id) DO NOTHING"
-            ),
-            {"robot_id": robot_id},
+        # Existing leases are already the per-robot serialization point.
+        row = (
+            session.get(LeaseRow, robot_id, with_for_update=True)
+            if settings.parallel_leases and self.engine.dialect.name == "postgresql"
+            else None
         )
-        row = session.scalars(
-            select(LeaseRow).where(LeaseRow.robot_id == robot_id).with_for_update()
-        ).one()
+        if row is None:
+            ensure_robot(session, robot_id)
+            # The resource row exists before FOR UPDATE, including the first acquisition race.
+            session.execute(
+                text(
+                    "INSERT INTO fleetlink_leases (robot_id) VALUES (:robot_id) "
+                    "ON CONFLICT (robot_id) DO NOTHING"
+                ),
+                {"robot_id": robot_id},
+            )
+            row = session.scalars(
+                select(LeaseRow).where(LeaseRow.robot_id == robot_id).with_for_update()
+            ).one()
         if row.holder and row.expires_at and utc(row.expires_at) <= datetime.now(UTC):
             self._audit(
                 session,
@@ -146,6 +155,8 @@ class CommandStore:
                     payload={"command_id": row.command_id, "kind": row.kind},
                 )
             )
+        if state in TERMINAL:
+            session.info.setdefault("fleet_outcomes", []).append(state)
         previous = row.state
         row.state, row.reason = state, reason
         self._audit(
@@ -355,7 +366,52 @@ class CommandStore:
         self, robot_id: str, operators: Callable[[], dict[str, str]] | None = None
     ) -> tuple[list[Command], datetime | None, str | None]:
         self.ensure()
-        with self.lock, Session(self.engine) as session, session.begin():
+        if settings.scheduler_prefilter and self.engine.dialect.name == "postgresql":
+            from app.db.fleet import AssignmentRow
+
+            # Skip a write transaction for an idle link or a healthy mission with
+            # no delivery pending. Never dispatch from the unlocked read.
+            pending = (
+                select(CommandRow.command_id)
+                .where(
+                    CommandRow.robot_id == robot_id,
+                    CommandRow.state.in_(("QUEUED", "SENT")),
+                )
+                .exists()
+            )
+            with Session(self.engine) as reader:
+                idle = reader.execute(
+                    select(
+                        LeaseRow.lease_id,
+                        LeaseRow.expires_at,
+                        LeaseRow.holder,
+                        AssignmentRow.status,
+                        pending,
+                    )
+                    .outerjoin(
+                        AssignmentRow,
+                        AssignmentRow.assignment_id == LeaseRow.assignment_id,
+                    )
+                    .where(LeaseRow.robot_id == robot_id)
+                ).one_or_none()
+                if not idle or (not idle.holder and not idle[-1]):
+                    return [], None, None
+                if (
+                    idle.status == "ACTIVE"
+                    and idle.holder
+                    and idle.expires_at
+                    and utc(idle.expires_at) > datetime.now(UTC)
+                    and not idle[-1]
+                ):
+                    return [], utc(idle.expires_at), idle.lease_id
+        # PostgreSQL holds the lease row lock to commit. Independent robots
+        # should not wait on one process-wide mutex. SQLite still needs it.
+        guard = (
+            nullcontext()
+            if settings.parallel_leases and self.engine.dialect.name == "postgresql"
+            else self.lock
+        )
+        with guard, Session(self.engine) as session, session.begin():
             lease = self._lease(session, robot_id)
             self._check_presence(session, lease, operators)
             now = datetime.now(UTC)
@@ -444,7 +500,14 @@ class CommandStore:
         robot_status: str | None = None,
     ) -> None:
         self.ensure()
-        with self.lock, Session(self.engine) as session, session.begin():
+        # PostgreSQL holds the lease row lock to commit. Independent robots
+        # should not wait on one process-wide mutex. SQLite still needs it.
+        guard = (
+            nullcontext()
+            if settings.parallel_leases and self.engine.dialect.name == "postgresql"
+            else self.lock
+        )
+        with guard, Session(self.engine) as session, session.begin():
             self._lease(session, robot_id)
             row = session.get(CommandRow, str(command_id), with_for_update=True)
             if row is None or row.robot_id != robot_id:
@@ -537,16 +600,36 @@ class CommandStore:
     def sweep(self, operators: Callable[[], dict[str, str]] | None = None) -> None:
         self.ensure()
         with self.lock, Session(self.engine) as session, session.begin():
-            robot_ids = set(
-                session.scalars(
-                    select(CommandRow.robot_id).where(CommandRow.state.in_(ACTIVE))
+            candidates = select(CommandRow.robot_id).where(CommandRow.state.in_(ACTIVE))
+            holders = select(LeaseRow.robot_id).where(LeaseRow.holder.is_not(None))
+            if settings.scheduler_prefilter:
+                from app.db.fleet import AssignmentRow
+
+                now = datetime.now(UTC)
+                candidates = candidates.outerjoin(
+                    LeaseRow, LeaseRow.robot_id == CommandRow.robot_id
+                ).where(
+                    or_(
+                        CommandRow.expires_at <= now,
+                        LeaseRow.holder.is_(None),
+                        LeaseRow.lease_id.is_(None),
+                        LeaseRow.lease_id != CommandRow.lease_id,
+                    )
                 )
-            )
-            robot_ids.update(
-                session.scalars(
-                    select(LeaseRow.robot_id).where(LeaseRow.holder.is_not(None))
+                # Operators still need a presence check every sweep. Active mission
+                # leases only need intervention on expiry or a status change.
+                holders = holders.outerjoin(
+                    AssignmentRow, AssignmentRow.assignment_id == LeaseRow.assignment_id
+                ).where(
+                    or_(
+                        AssignmentRow.status.is_(None),
+                        AssignmentRow.status != "ACTIVE",
+                        LeaseRow.expires_at.is_(None),
+                        LeaseRow.expires_at <= now,
+                    )
                 )
-            )
+            robot_ids = set(session.scalars(candidates))
+            robot_ids.update(session.scalars(holders))
             for robot_id in sorted(robot_ids):
                 lease = self._lease(session, robot_id)
                 now = datetime.now(UTC)

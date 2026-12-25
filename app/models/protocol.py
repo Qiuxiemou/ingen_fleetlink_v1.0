@@ -78,6 +78,7 @@ class Welcome(ProtocolModel):
     session_id: UUID
     negotiated_version: Literal[1] = VERSION
     server_time: Timestamp
+    report_depth: bool | None = None
     resumed: bool = False
     last_ack_seq: int = 0
 
@@ -107,6 +108,7 @@ class Telemetry(ProtocolModel):
     mission_step: int = Field(ge=0)
     sample_seq: int | None = Field(default=None, ge=1)
     replayed: bool = False
+    buffer_depth: int | None = Field(default=None, ge=0, le=100000)
 
 
 class Point(ProtocolModel):

@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import time
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -13,7 +14,9 @@ from sqlalchemy.orm import Session
 
 from app.api.control import Operator, authenticate, presence, storage_call
 from app.api.missions import Cursor, Limit, time_range
+from app.core import metrics
 from app.core.config import settings
+from app.core.logging import correlation
 from app.db.commands import AuditRow, CommandRow, LeaseRow
 from app.db.fleet import (
     AssignmentRow,
@@ -26,6 +29,7 @@ from app.db.fleet import (
 )
 from app.models.protocol import RobotID, Timestamp
 from app.services import alerts, commands, history, missions
+from app.services.link_predictor import at_risk
 from app.services.missions import view
 from app.services.robots import registry
 
@@ -105,6 +109,16 @@ def observations() -> dict:
                 else r.latest_event.battery if r.latest_event else None
             ),
         }
+        if (
+            settings.link_predictor_enabled
+            and result[rid]["state"] != "OFFLINE"
+            and r.quality.rtt_ms is not None
+            and data is not None
+            and data.buffer_depth is not None
+        ):
+            result[rid]["link_at_risk"] = at_risk(
+                r.quality.features(time.monotonic(), data.buffer_depth)
+            )
     return result
 
 
@@ -262,6 +276,7 @@ async def console(ws: WebSocket):
     feed: Feed = ws.app.state.feed
     operator = None
     identity = uuid4()
+    correlation.set(str(identity))
     joined = False
     try:
         async with asyncio.timeout(5):
@@ -284,6 +299,10 @@ async def console(ws: WebSocket):
                 data = await feed.next_frame(seq, sub)
                 seq = data["sequence"]
                 await ws.send_json({**data, "operator": operator, "control": control})
+                sampled = datetime.fromisoformat(data["sampled_at"])
+                metrics.fanout.observe(
+                    max(0, (datetime.now(UTC) - sampled).total_seconds())
+                )
                 ack = await ws.receive_json()
                 if not isinstance(ack, dict) or ack.get("ack") != seq:
                     raise ValueError

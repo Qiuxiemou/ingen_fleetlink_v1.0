@@ -2,6 +2,22 @@
 
 Fleet connectivity and mission backend for simulated robotics systems.
 
+## Run the full stack
+
+Use a clean directory with Git, Python 3.11 or later and Docker Compose v2. The five commands below start the gateway, PostgreSQL, Toxiproxy, three simulated rovers, the console and Prometheus.
+
+```sh
+git clone https://github.com/Qiuxiemou/ingen_fleetlink_v1.0.git
+cd ingen_fleetlink_v1.0
+python scripts/bootstrap.py
+docker compose --env-file .env.compose --profile metrics up -d --build --wait
+python scripts/check_stack.py --metrics
+```
+
+Open [FleetLink](http://127.0.0.1:15173/) and enter the local `OPERATOR_TOKEN` value from the ignored `.env.compose`. The check expects three advancing telemetry sequences. The simulator starts in safe hold. Select a rover and acquire control to issue a command. This is a loopback-only development stack. Keep the generated file private and reuse it with its database volume. The bootstrap preserves existing secrets.
+
+[API](http://127.0.0.1:18806/docs), [metrics](http://127.0.0.1:18806/metrics) and [Prometheus](http://127.0.0.1:19090/) run on separate ports. To omit Prometheus, omit both `--profile metrics` and the check's `--metrics` switch. Stop with `docker compose --env-file .env.compose --profile metrics down`. Named volumes preserve the database and robot command journals.
+
 ## Weekly submissions
 
 | Week | Deliverables |
@@ -12,6 +28,7 @@ Fleet connectivity and mission backend for simulated robotics systems.
 | [Week 4](weekly/week-04/README.md) | Durable commands, expiry, deduplication, exclusive leases, audit, Fari events, and Java reference |
 | [Week 5](weekly/week-05/README.md) | Alembic schema, missions and assignment queue, history queries, retention, and measured indexes |
 | [Week 6](weekly/week-06/README.md) | React operator console, WebSocket delivery, alerts, browser acceptance and demo |
+| [Week 7](weekly/week-07/README.md) | Reproducible patrol trials, link risk predictor, measured capacity and deployment |
 
 The implementation continues under app/, console/ and simulator/. Each weekly index links its documents, tests, and runnable tools.
 

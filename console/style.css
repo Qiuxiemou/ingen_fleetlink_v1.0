@@ -495,3 +495,9 @@ small {
     padding: 0;
   }
 }
+.link-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: flex-end;
+}

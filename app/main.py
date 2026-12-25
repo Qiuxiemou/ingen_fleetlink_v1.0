@@ -22,11 +22,13 @@ from app.api.control import router as control_router
 from app.api.missions import router as missions_router
 from app.api.robots import ErrorDetail, ErrorResponse
 from app.api.robots import router as robots_router
+from app.core import metrics
 from app.core.config import settings
-from app.core.logging import setup_logging
+from app.core.logging import correlation, setup_logging
 from app.db.database import check_database
 from app.gateway.link import router as link_router
 from app.services import commands, missions
+from app.services.ingestion import Writer
 
 setup_logging()
 
@@ -54,17 +56,29 @@ async def expire_commands() -> None:
         await asyncio.sleep(0.1)
 
 
+async def observe_loop() -> None:
+    while True:
+        start = time.perf_counter()
+        await asyncio.sleep(0.1)
+        metrics.loop_delay.observe(max(0, time.perf_counter() - start - 0.1))
+
+
 @asynccontextmanager
 async def lifespan(application: FastAPI):
     application.state.feed = Feed()
     publisher = asyncio.create_task(application.state.feed.run())
+    application.state.writer = Writer()
+    writer = asyncio.create_task(application.state.writer.run())
+    watch = asyncio.create_task(observe_loop())
     worker = asyncio.create_task(expire_commands())
     try:
         yield
     finally:
+        writer.cancel()
+        watch.cancel()
         worker.cancel()
         publisher.cancel()
-        await asyncio.gather(worker, publisher, return_exceptions=True)
+        await asyncio.gather(writer, watch, worker, publisher, return_exceptions=True)
 
 
 app = FastAPI(
@@ -73,6 +87,7 @@ app = FastAPI(
     version="0.1.0",
     lifespan=lifespan,
 )
+app.add_api_route("/metrics", metrics.scrape, include_in_schema=False)
 app.include_router(robots_router)
 app.include_router(link_router)
 app.include_router(control_router)
@@ -82,7 +97,11 @@ app.include_router(console_router)
 
 @app.middleware("http")
 async def log_requests(request: Request, call_next):
-    request_id = str(uuid.uuid4())
+    try:
+        request_id = str(uuid.UUID(request.headers.get("x-request-id", "")))
+    except ValueError:
+        request_id = str(uuid.uuid4())
+    correlation.set(request_id)
     request.state.request_id = request_id
     start_time = time.perf_counter()
 

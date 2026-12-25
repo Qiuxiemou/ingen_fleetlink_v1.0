@@ -1,0 +1,68 @@
+name: fleetlink
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: fleetlink
+      POSTGRES_DB: fleetlink
+      POSTGRES_PASSWORD: ${PG_PASSWORD:?run python scripts/bootstrap.py}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fleetlink -d fleetlink"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - postgres:/var/lib/postgresql/data
+  api:
+    image: fleetlink-gateway:local
+    build:
+      context: .
+      target: runtime
+    environment:
+      DATABASE_URL: postgresql+psycopg://fleetlink:${PG_PASSWORD}@db:5432/fleetlink
+      OPERATOR_TOKENS: '{"reviewer":"${OPERATOR_TOKEN:?configure operator}"}'
+      ROBOT_DEV_TOKEN: ${ROBOT_DEV_TOKEN:?configure robot}
+      CURSOR_SECRET: ${CURSOR_SECRET:?configure cursor}
+      LINK_PREDICTOR_ENABLED: ${LINK_PREDICTOR_ENABLED:-false}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports: ["127.0.0.1:18806:8000"]
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://localhost:8000/readyz',timeout=3)"]
+      interval: 4s
+      timeout: 5s
+      retries: 15
+  proxy:
+    image: ghcr.io/shopify/toxiproxy:2.13.0
+    command: ["-host","0.0.0.0","-config","/config.json"]
+    volumes: ["./deployment/proxy.json:/config.json:ro"]
+    ports: ["127.0.0.1:18475:8474"]
+    depends_on:
+      api:
+        condition: service_healthy
+  simulator:
+    image: fleetlink-gateway:local
+    pull_policy: never
+    command: ["python","-m","simulator.run","simulator/compose.yaml","--url","ws://proxy:18800/v1/link"]
+    environment:
+      ROBOT_DEV_TOKEN: ${ROBOT_DEV_TOKEN}
+    volumes:
+      - journals:/srv/.fleetlink-state
+    depends_on: [proxy]
+  console:
+    build:
+      context: .
+      target: console
+    ports: ["127.0.0.1:15173:8080"]
+    depends_on:
+      api:
+        condition: service_healthy
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    profiles: [metrics]
+    volumes: ["./deployment/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+    ports: ["127.0.0.1:19090:9090"]
+volumes:
+  postgres:
+  journals:

@@ -25,10 +25,20 @@ import {
 export function Badge({ bot, now }: { bot: Bot; now: number }) {
   const old = stale(bot, now);
   return (
-    <span className={"badge " + bot.state + (old ? " old" : "")}>
-      <i />
-      {bot.state}
-      {old && bot.state !== "OFFLINE" ? " · STALE" : ""}
+    <span className="link-badges">
+      <span className={"badge " + bot.state + (old ? " old" : "")}>
+        <i />
+        {bot.state}
+        {old && bot.state !== "OFFLINE" ? " · STALE" : ""}
+      </span>
+      {bot.link_at_risk && bot.state !== "OFFLINE" && (
+        <span
+          className="badge DEGRADED"
+          title="Possible disconnect within 10 seconds. Advisory only."
+        >
+          LINK AT RISK
+        </span>
+      )}
     </span>
   );
 }

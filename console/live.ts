@@ -7,6 +7,7 @@ export type Bot = {
   capabilities: string[];
   state: "OFFLINE" | "DEGRADED" | "ONLINE";
   rtt: number | null;
+  link_at_risk?: boolean;
   battery: number | null;
   sent_at: string | null;
   received_at: string | null;

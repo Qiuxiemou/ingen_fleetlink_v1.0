@@ -42,6 +42,17 @@ Local checks on 30 December 2026 used Windows, Python 3.11.18, an isolated Postg
 | Gitleaks 8.28.0 | Passed with the reviewed fixture exception described below. |
 | Hosted CI | [Runs by commit](https://github.com/Qiuxiemou/ingen_fleetlink_v1.0/actions/workflows/ci.yml) and [main branch results](https://github.com/Qiuxiemou/ingen_fleetlink_v1.0/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush) |
 
+### Local acceptance on the release code
+
+The [local results](acceptance.json) come from a clean local clone of the release code. They are separate from the Week 7 performance study and GitHub Actions. The follow-up commit adds documentation and this evidence only.
+
+- The Alembic check found no pending schema changes. The mission test completed two steps and retained its history across a gateway restart.
+- Chromium observed the stale warning and disabled controls after 2,379 ms in the console test. The Java 17 client executed one STOP when the same request was submitted twice.
+- The [recovery test](../../scripts/verify_recovery.py) isolated a failed login to one rover. The [15-second blackout probe](../../scripts/measure_links.py) detected the outage after 1.515 s and restored the same session 1.062 s after the link returned.
+- The [command test](../../scripts/verify_commands.py) covered a clean connection, 300 ms latency, 10% loss and a 15-second blackout. Of 77 commands, 40 expired. None started late or executed twice. These four cases follow the [CI procedure](../../.github/workflows/ci.yml). Use the [test database setup](../../CONTRIBUTING.md#verification) on an isolated host.
+
+### Scan scope
+
 The initial scan flagged 402 `idempotency_key` values. The [command test](../../scripts/verify_commands.py) generated 401 version 4 UUIDs in the archived Week 4 result. The [seed script](../../scripts/seed_fleet.py) supplied one version 5 UUID in the Week 5 query examples. These identify repeated synthetic requests. They grant no access. [The scan configuration](../../.gitleaks.toml) keeps the default rules and limits the generic API key exception to complete UUID lines with that field name in those two paths.
 
 Repeat on a full clone with all relevant refs fetched. Run the first command at the repository root. For the second, unpack a Git archive into an empty directory and change into its root so the scanner sees the exact repository-relative paths. Keep reports outside the checkout. The history check covers locally available refs. It cannot assess unreachable objects or independent copies.

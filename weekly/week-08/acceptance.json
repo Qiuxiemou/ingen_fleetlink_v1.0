@@ -1,0 +1,70 @@
+{
+  "run_date": "2026-12-30",
+  "scope": "local release acceptance, simulated rovers",
+  "tested_commit": "8dd661195455c761e7c2bfb255dd620d351d7970",
+  "missions": {
+    "status": "SUCCEEDED",
+    "completed_steps": 2,
+    "history_survived_restart": true,
+    "queue_assignment": true
+  },
+  "browser": {
+    "onlineSamples": 248,
+    "p50_ms": 99,
+    "p95_ms": 159,
+    "skippedFrames": 16,
+    "staleAndDisabled_ms": 2379
+  },
+  "java": {
+    "java_version": 17,
+    "command_state": "SUCCEEDED",
+    "transitions": [
+      "QUEUED",
+      "SENT",
+      "ACKED",
+      "EXECUTING",
+      "SUCCEEDED"
+    ],
+    "unique_stop_executions": 1
+  },
+  "recovery": {
+    "authentication_failure_isolated": true,
+    "deadman_seconds": 2.5102,
+    "stop_after_deadman_expiry_seconds": 0.0102
+  },
+  "blackout_15": {
+    "disconnect_detection_seconds": 1.515,
+    "reconnect_seconds": 1.062,
+    "same_session": true
+  },
+  "command_sweep": [
+    {
+      "profile": "clean",
+      "count": 19,
+      "expired_commands": 10,
+      "expired_execution_count": 0,
+      "duplicate_execution_count": 0
+    },
+    {
+      "profile": "latency_300",
+      "count": 19,
+      "expired_commands": 12,
+      "expired_execution_count": 0,
+      "duplicate_execution_count": 0
+    },
+    {
+      "profile": "loss_10",
+      "count": 19,
+      "expired_commands": 8,
+      "expired_execution_count": 0,
+      "duplicate_execution_count": 0
+    },
+    {
+      "profile": "blackout_15",
+      "count": 20,
+      "expired_commands": 10,
+      "expired_execution_count": 0,
+      "duplicate_execution_count": 0
+    }
+  ]
+}

@@ -1,5 +1,15 @@
 # Architecture decisions
 
+## Decisions by topic
+
+- [0001 · Keep one bidirectional connection per rover](0001-transport.md)
+- [0002 · Store missions and bounded history in PostgreSQL](0002-storage-engine.md)
+- [0003 · Retry an unconfirmed command under its original identity](0003-delivery-semantics.md)
+- [0004 · Track the heartbeat separately from sample freshness](0004-liveness-timeouts.md)
+- [0005 · Continue history reads from the last ordered pair](0005-pagination.md)
+
+## Original design records
+
 Each entry preserves the published text from the named commit. The release note above it explains what changed later. Future decisions should link back to the superseded record.
 
 | Record | Source commit |

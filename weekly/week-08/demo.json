@@ -1,0 +1,53 @@
+{
+  "events": [
+    {
+      "at": 0.42,
+      "label": "01    FLEETLINK  /  V1.0.0"
+    },
+    {
+      "at": 5.02,
+      "label": "02    CLEAN LINK"
+    },
+    {
+      "at": 9.53,
+      "label": "03    DELAY"
+    },
+    {
+      "at": 13.47,
+      "label": "04    DEADLINE"
+    },
+    {
+      "at": 20.96,
+      "label": "05    DEGRADED"
+    },
+    {
+      "at": 25.58,
+      "label": "06    BLACKOUT"
+    },
+    {
+      "at": 30.95,
+      "label": "07    RECONNECT"
+    },
+    {
+      "at": 36.94,
+      "label": "08    RECOVERY"
+    }
+  ],
+  "resumed": [
+    {
+      "rover": "Rover-0001",
+      "resumed": true,
+      "replayed": 33
+    },
+    {
+      "rover": "Rover-0002",
+      "resumed": true,
+      "replayed": 29
+    },
+    {
+      "rover": "Rover-0003",
+      "resumed": true,
+      "replayed": 32
+    }
+  ]
+}

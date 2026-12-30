@@ -84,7 +84,7 @@ async def lifespan(application: FastAPI):
 app = FastAPI(
     title="InGen FleetLink",
     description="Fleet connectivity and mission backend",
-    version="0.1.0",
+    version="1.0.0",
     lifespan=lifespan,
 )
 app.add_api_route("/metrics", metrics.scrape, include_in_schema=False)

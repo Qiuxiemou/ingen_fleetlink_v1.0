@@ -1,0 +1,15 @@
+title = "FleetLink release scan"
+
+[extend]
+useDefault = true
+
+# These two archived fixtures use UUIDs as request deduplication identifiers.
+# Keep all other keys and all other files subject to the default detectors.
+[[rules]]
+id = "generic-api-key"
+[[rules.allowlists]]
+description = "Only synthetic idempotency UUIDs in the archived command and seed fixtures"
+condition = "AND"
+paths = ['''^weekly/week-04/results/command_safety\.json$''', '''^weekly/week-05/W05_Query_Examples\.md$''']
+regexTarget = "line"
+regexes = ['''^\s*"idempotency_key": "[0-9a-f]{8}-[0-9a-f]{4}-[45][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",\s*$''']

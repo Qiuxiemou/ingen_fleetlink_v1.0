@@ -1,6 +1,6 @@
 [project]
 name = "ingen-fleetlink-v1-0"
-version = "0.1.0"
+version = "1.0.0"
 requires-python = ">=3.11"
 dependencies = [
     "alembic>=1.14,<2",
